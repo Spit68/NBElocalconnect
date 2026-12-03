@@ -10,5 +10,6 @@
     "issue_tracker": "https://github.com/Spit68/NBElocalconnect/issues",
     "iot_class": "local_polling",
     "integration_type": "device",
+    "categories": ["climate.thermostats_heating"],
     "version": "0.6.5"
 }
