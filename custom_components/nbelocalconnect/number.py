@@ -56,95 +56,194 @@ SKIP_SETTINGS = {
     'settings/misc/expansion_module',
     'settings/sun/excess_from_top',
     'settings/cleaning/trip_setpoint',
+    'settings/boiler/ext_switch',
+    'settings/boiler/timer',
+    'settings/hot_water/timer',
     # Button
     'settings/ignition/clear_ignitions',
     'settings/auger/forced_run',
-    # Read-only sensor (exposed as sensor instead)
+    # Read-only sensor (exposed as sensor instead)    
     'settings/ignition/ignition_number',
+    'settings/oxygen/calibration_number',
+    # Skjult: mulige nøgler, ingen entity    
+    'settings/misc/rsa_key',
+    'settings/misc/xtea_key',
     # Skip
     'settings/misc/dummy',
 }
 
 
+# Faste units fra StokerCloud (getusermenu.php, unittxt).
+# Nøgle i tabellen = den unit der bruges. None = bevidst ingen unit.
+# Nøgle der IKKE står her, får ingen unit.
+# Tilføj, slet eller ret nøgler her.
+UNIT_TABLE = {
+    'settings/cleaning/trip_countdown': "kg",
+    'settings/cleaning/comp_period': "kg",
+    'settings/cleaning/valve_period': "s",
+    'settings/cleaning/pellets_stop': "s",
+    'settings/cleaning/fan_period': "min",
+    'settings/cleaning/fan_time': "s",
+    'settings/cleaning/fan_speed': "%",
+    'settings/cleaning/valve_time': "s",
+    'settings/cleaning/comp_fan_speed': "%",
+    # Regulation
+    'settings/regulation/boiler_gain_p': None,
+    'settings/regulation/boiler_gain_i': None,
+    'settings/regulation/power_per_minute': "%",
+    'settings/regulation/boiler_power_min': "%",
+    'settings/regulation/boiler_power_max': "%",
+    'settings/regulation/dhw_gain_p': None,
+    'settings/regulation/dhw_gain_i': None,
+    'settings/regulation/dhw_setpoint_addition': "°C",
+    'settings/regulation/dhw_power_min': "%",
+    'settings/regulation/dhw_power_max': "%",
+    # Fan
+    'settings/fan/speed_10': "%",
+    'settings/fan/speed_50': "%",
+    'settings/fan/speed_100': "%",
+    'settings/fan/exhaust_10': "%",
+    'settings/fan/exhaust_50': "%",
+    'settings/fan/exhaust_100': "%",
+    # Ignition
+    'settings/ignition/pellets': "g",
+    'settings/ignition/power': "%",
+    'settings/ignition/fan_10': "%",
+    'settings/ignition/fan_50': "%",
+    'settings/ignition/fan_100': "%",
+    'settings/ignition/max_time': "min",
+    'settings/ignition/preheat_time': "s",
+    'settings/ignition/exhaust_speed': "%",
+    'settings/fan/airflow_10': None,
+    'settings/fan/airflow_50': None,
+    'settings/fan/airflow_100': None,
+    'settings/fan/airflow_max': None,
+    'settings/fan/airflow_cold_0': None,
+    'settings/fan/airflow_cold_100': None,
+    'settings/fan/airflow_warm_0': None,
+    'settings/fan/airflow_warm_100': None,
+    'settings/fan/airflow_reg_time': None,
+    # Pump
+    'settings/pump/start_temp_run': "°C",
+    'settings/pump/start_temp_idle': "°C",
+    'settings/pump/flow_liters': None,
+    'settings/pump/flow_freq': None,
+    # Auger
+    'settings/auger/auger_capacity': "g",
+    'settings/auger/auger_10': "%",
+    'settings/auger/auger_50': "%",
+    'settings/auger/auger_100': "%",
+    'settings/auger/kw_min': "kW",
+    'settings/auger/kw_max': "kW",
+    'settings/auger/runs_minute': "min",
+    'settings/auger/min_dose': "g",
+    # Hopper
+    'settings/hopper/auger_consumption': "g",
+    'settings/hopper/auger_capacity': "g",    
+    'settings/hopper/distance_max': "cm",
+    'settings/hopper/distance_top': "cm",
+    'settings/hopper/distance_bottom': "cm",
+    'settings/hopper/content': "kg",
+    'settings/hopper/min_content': "kg",
+    'settings/hopper/trip1': "kg",
+    'settings/hopper/trip2': "kg",
+    'settings/hopper/auto_fill': "s",    
+    # Hot water
+    'settings/hot_water/temp': "°C",
+    'settings/hot_water/diff_under': "°C",
+    'settings/hot_water/dhw_remain': "min",
+    # Weather (zone 1)
+    'settings/weather/avg_out_time': "h",
+    'settings/weather/chill_weight': "%",
+    'settings/weather/gain_p': None,
+    'settings/weather/ref_1': "°C",
+    'settings/weather/ref_2': "°C",
+    'settings/weather/ref_3': "°C",
+    'settings/weather/ref_4': "°C",
+    'settings/weather/ref_5': "°C",
+    'settings/weather/ref_6': "°C",
+    'settings/weather/ref_7': "°C",
+    'settings/weather/temp_1': "°C",
+    'settings/weather/temp_2': "°C",
+    'settings/weather/temp_3': "°C",
+    'settings/weather/temp_4': "°C",
+    'settings/weather/temp_5': "°C",
+    'settings/weather/temp_6': "°C",
+    'settings/weather/temp_7': "°C",
+    'settings/weather/pow_1': "%",
+    'settings/weather/pow_2': "%",
+    'settings/weather/pow_3': "%",
+    'settings/weather/pow_4': "%",
+    'settings/weather/pow_5': "%",
+    'settings/weather/pow_6': "%",
+    'settings/weather/pow_7': "%",
+    # Weather (zone 2)
+    'settings/weather2/avg_out_time': "h",
+    'settings/weather2/chill_weight': "%",
+    'settings/weather2/gain_p': None,
+    'settings/weather2/ref_1': "°C",
+    'settings/weather2/ref_2': "°C",
+    'settings/weather2/ref_3': "°C",
+    'settings/weather2/ref_4': "°C",
+    'settings/weather2/ref_5': "°C",
+    'settings/weather2/ref_6': "°C",
+    'settings/weather2/ref_7': "°C",
+    'settings/weather2/temp_1': "°C",
+    'settings/weather2/temp_2': "°C",
+    'settings/weather2/temp_3': "°C",
+    'settings/weather2/temp_4': "°C",
+    'settings/weather2/temp_5': "°C",
+    'settings/weather2/temp_6': "°C",
+    'settings/weather2/temp_7': "°C",
+    'settings/weather2/pow_1': "%",
+    'settings/weather2/pow_2': "%",
+    'settings/weather2/pow_3': "%",
+    'settings/weather2/pow_4': "%",
+    'settings/weather2/pow_5': "%",
+    'settings/weather2/pow_6': "%",
+    'settings/weather2/pow_7': "%",
+    # Sun
+    'settings/sun/collector_temp': "°C",
+    'settings/sun/pump_start_diff': "°C",
+    'settings/sun/pump_stop_diff': "°C",
+    'settings/sun/pump_min_speed': "%",
+    'settings/sun/dhw_max_temp': "°C",
+    'settings/sun/flow_liters': None,
+    # Boiler
+    'settings/boiler/ext_on_delay': "min",
+    'settings/boiler/ext_off_delay': "min",
+    'settings/boiler/temp': "°C",
+    'settings/boiler/diff_under': "°C",
+    'settings/boiler/diff_over': "°C",
+    'settings/boiler/min_return': "°C",
+    'settings/boiler/reduction': "°C",
+    'settings/boiler/ext_stop_temp': "°C",
+    'settings/boiler/ext_stop_diff': "°C",
+    'settings/boiler/boost_temp': "°C",
+    'settings/boiler/boost_period': None,
+    # Alarm
+    'settings/alarm/max_shaft_temp': "°C",
+    'settings/alarm/min_boiler_temp': "°C",
+    # Oxygen
+    'settings/oxygen/block_time': "min",
+    'settings/oxygen/regulation_time': "s",
+    'settings/oxygen/o2_low': "%",
+    'settings/oxygen/o2_medium': "%",
+    'settings/oxygen/o2_high': "%",
+    'settings/oxygen/calibration_number': None,
+    'settings/oxygen/start_calibrate': None,    
+    'settings/oxygen/fan_gain_p': None,
+    'settings/oxygen/fan_gain_i': None,
+    'settings/oxygen/corr_fan_10': "%",
+    'settings/oxygen/corr_fan_50': "%",
+    'settings/oxygen/corr_fan_100': "%",
+    'settings/oxygen/pellets_gain_p': None,
+    'settings/oxygen/pellets_gain_i': None,
+}
+
 def get_number_config(key):
-    """Return the unit of measurement based on the setting key."""
-    key_lower = key.lower()
-    
-    # Ash cleaning countdown
-    if key_lower == 'settings/cleaning/trip_countdown':
-        return "kg"    
-
-    # Temperature
-    if any(x in key_lower for x in ['temp', 'temperature']):
-        return "°C"
-
-    # kW power
-    if any(x in key_lower for x in ['kw_min', 'kw_max']):
-        return "kW"
-
-    # Percent / speed / fan
-    if any(x in key_lower for x in ['speed', 'pct', 'percent', 'power_min', 'power_max']):
-        return "%"
-
-    # O2 / oxygen
-    if any(x in key_lower for x in ['o2_', 'oxygen']):
-        return "%"
-
-    # Time (seconds)
-    if any(x in key_lower for x in ['_time', 'block_time', 'regulation_time', 'off_delay', 'on_delay']):
-        return "s"
-
-    # Pellet weight
-    if any(x in key_lower for x in ['pellet', 'min_dose', 'ignition/pellets']):
-        return "g"
-
-    # Auger capacity (g)
-    if 'auger_capacity' in key_lower or 'auger_consumption' in key_lower:
-        return "g"
-
-    # Distance (cm)
-    if 'distance' in key_lower:
-        return "cm"
-
-    # Flow / liters
-    if 'liter' in key_lower or 'flow_' in key_lower:
-        return "L"
-
-    # Boiler diff_over / diff_under: heltal, ikke decimal
-    if 'diff_over' in key_lower or 'diff_under' in key_lower:
-        return "°C"
-
-    # PID gain / correction values
-    if any(x in key_lower for x in ['gain', 'corr_', 'diff', 'addition', 'calibration']):
-        return None
-
-    # Period (minutes)
-    if 'period' in key_lower:
-        return "min"
-
-    # Alarm / min/max thresholds
-    if any(x in key_lower for x in ['min_boiler', 'max_shaft', 'ext_stop']):
-        return "°C"
-
-    # Content / hopper fill
-    if 'content' in key_lower:
-        return "kg"
-
-    # Fan RPM
-    if 'rpm' in key_lower or 'current' in key_lower:
-        return None
-
-    # Exhaust
-    if 'exhaust' in key_lower:
-        return "%"
-
-    # Remain (hours)
-    if 'remain' in key_lower:
-        return "h"
-
-    # Default: dimensionless
-    return None
-
+    """Return the unit of measurement from UNIT_TABLE (None if the key is not listed)."""
+    return UNIT_TABLE.get(key.lower())
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
     coordinator = hass.data[DOMAIN][config_entry.entry_id + '_coordinator']

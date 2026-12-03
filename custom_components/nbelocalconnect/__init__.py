@@ -70,7 +70,6 @@ BACKUP_SETTINGS = [
     ("oxygen", "o2_low"),
     ("oxygen", "o2_medium"),
     ("oxygen", "o2_high"),
-    ("oxygen", "calibration_number"),
     ("oxygen", "block_time"),
     ("oxygen", "regulation_time"),
     ("oxygen", "fan_gain_p"),
@@ -95,8 +94,6 @@ BACKUP_SETTINGS = [
     ("cleaning", "output_burner"),
     ("cleaning", "output_boiler1"),
     ("cleaning", "output_boiler2"),
-    ("cleaning", "pressure_t7"),
-    ("cleaning", "trip_setpoint"),
     # regulation
     ("regulation", "boiler_gain_p"),
     ("regulation", "boiler_gain_i"),
@@ -118,7 +115,6 @@ BACKUP_SETTINGS = [
     ("fan", "exhaust_10"),
     ("fan", "exhaust_50"),
     ("fan", "exhaust_100"),
-    ("fan", "output_exhaust"),    
     # ignition
     ("ignition", "pellets"),
     ("ignition", "power"),
@@ -140,9 +136,6 @@ BACKUP_SETTINGS = [
     ("hopper", "auto_fill"),
     ("hopper", "distance_max"),
     ("hopper", "distance_sensor"),
-    ("hopper", "min_content"),
-    ("hopper", "distance_top"),
-    ("hopper", "distance_bottom"),    
     # auger
     ("auger", "kw_min"),
     ("auger", "kw_max"),
@@ -152,8 +145,6 @@ BACKUP_SETTINGS = [
     ("hot_water", "diff_under"),
     ("hot_water", "dhw_remain"),
     ("hot_water", "output"),
-    ("hot_water", "dwh_weather"),
-    ("hot_water", "dwh_weather2"),    
     # sun
     ("sun", "collector_temp"),
     ("sun", "pump_start_diff"),
@@ -168,9 +159,6 @@ BACKUP_SETTINGS = [
     ("sun", "input_collector_2"),
     ("sun", "input_dhw"),
     ("sun", "input_excess"),
-    # weather
-    ("weather", "input_forward"),
-    ("weather2", "input_forward"),    
 ]
 
 
@@ -249,11 +237,11 @@ async def async_fetch_stokercloud(hass, username: str) -> dict:
         return None
 
 
-def _is_dhw_entity_enabled(hass, entry_id: str) -> bool:
-    """Tjek om DHW yearly sensor er aktiveret i entity registry."""
+def _is_dhw_entity_enabled(hass, entry_id: str, suffix: str = "dhw_yearly") -> bool:
+    """Tjek om en DHW-sensor (dhw_daily, dhw_monthly, dhw_yearly) er aktiveret i entity registry."""
     from homeassistant.helpers import entity_registry as er
     ent_reg = er.async_get(hass)
-    uid = f"{entry_id}_v2_dhw_yearly"
+    uid = f"{entry_id}_v2_{suffix}"
     entity_id = ent_reg.async_get_entity_id("sensor", DOMAIN, uid)
     if not entity_id:
         return False
@@ -347,6 +335,47 @@ async def _get_today_state_from_db(hass, statistic_id: str) -> float:
     return 0.0
 
 
+def _current_month_ts_ms(hass) -> int:
+    """Returnerer Unix timestamp i ms for den 1. i indeværende måned (lokal midnat)."""
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(hass.config.time_zone)
+    now = datetime.datetime.now(tz=tz)
+    month_start = datetime.datetime(now.year, now.month, 1, tzinfo=tz)
+    return int(month_start.timestamp() * 1000)
+
+
+async def _get_month_state_from_db(hass, statistic_id: str) -> float:
+    """Læs indeværende måneds state fra HA statistics DB. Returnerer 0.0 hvis ingen data eller forkert måned."""
+    recorder_instance = get_instance(hass)
+
+    def _do_get():
+        return get_last_statistics(hass, 1, statistic_id, True, {"state"})
+
+    try:
+        result = await recorder_instance.async_add_executor_job(_do_get)
+        if result and statistic_id in result:
+            entries = result[statistic_id]
+            if entries:
+                entry = entries[0]
+                entry_start = entry.get("start")
+                if entry_start is not None:
+                    from zoneinfo import ZoneInfo
+                    tz = ZoneInfo(hass.config.time_zone)
+                    now = datetime.datetime.now(tz=tz)
+                    if hasattr(entry_start, "year"):
+                        if entry_start.tzinfo is None:
+                            entry_start = entry_start.replace(tzinfo=dt_timezone.utc)
+                        entry_local = entry_start.astimezone(tz)
+                    else:
+                        entry_local = datetime.datetime.fromtimestamp(entry_start, tz=tz)
+                    if (entry_local.year, entry_local.month) != (now.year, now.month):
+                        return 0.0
+                return float(entry.get("state") or 0.0)
+    except Exception as e:
+        logger.debug(f"Could not read monthly statistics for {statistic_id}: {e}")
+    return 0.0
+
+
 async def async_inject_daily_statistics(hass, entry_id: str, stat_suffix: str, timestamp_ms: int, value: float):
     """Injicer/opdater en enkelt dags forbrugsdata i HA statistics DB."""
     statistic_id = _yearly_statistic_id(entry_id, stat_suffix)
@@ -427,7 +456,8 @@ async def async_import_daily_from_boiler(hass, coordinator):
     if raw_dhw:
         sorted_dhw = _sort_daily_for_import(raw_dhw, current_day, last_month_days)
         if sorted_dhw:
-            _build_stats(sorted_dhw, "dhw_daily")
+            if _is_dhw_entity_enabled(hass, coordinator.entry_id, "dhw_daily"):
+                _build_stats(sorted_dhw, "dhw_daily")
             coordinator.stokercloud_daily_dhw = sorted_dhw
             logger.info(f"Daglig DHW import: {len(sorted_dhw)} dage importeret")
 
@@ -476,10 +506,22 @@ async def async_load_daily_from_db(hass, coordinator):
     # DHW
     try:
         result = await recorder_instance.async_add_executor_job(_do_get_dhw)
-        if result and stat_id_dhw in result and result[stat_id_dhw]:
-            entries = result[stat_id_dhw]
-            coordinator.stokercloud_daily_dhw = [float(e.get("state") or 0.0) for e in entries]
-            logger.info(f"Daglig DHW loadet fra DB: {len(coordinator.stokercloud_daily_dhw)} dage")
+        dhw_by_ts = {}
+        for entry in (result or {}).get(stat_id_dhw, []):
+            entry_start = entry.get("start")
+            if entry_start is None:
+                continue
+            if hasattr(entry_start, "timestamp"):
+                if entry_start.tzinfo is None:
+                    entry_start = entry_start.replace(tzinfo=dt_timezone.utc)
+                ts_ms = int(entry_start.timestamp() * 1000)
+            else:
+                ts_ms = int(float(entry_start) * 1000)
+            dhw_by_ts[ts_ms] = float(entry.get("state") or 0.0)
+        coordinator.stokercloud_daily_dhw = [
+            dhw_by_ts.get(ts, 0.0) for ts in coordinator.stokercloud_daily_timestamps
+        ]
+        logger.info(f"Daglig DHW loadet fra DB: {len(coordinator.stokercloud_daily_dhw)} dage")
     except Exception as e:
         logger.debug(f"Kunne ikke loade daglig DHW fra DB: {e}")
         coordinator.stokercloud_daily_dhw = []
@@ -487,6 +529,49 @@ async def async_load_daily_from_db(hass, coordinator):
     from zoneinfo import ZoneInfo
     tz = ZoneInfo(hass.config.time_zone)
     coordinator._last_known_day = datetime.datetime.now(tz=tz).day
+
+
+async def async_load_monthly_from_db(hass, coordinator):
+    """Loader de seneste 12 måneder fra HA statistics DB.
+    Index 0 = indeværende måned, derefter månederne bagud. Manglende måneder = 0.0."""
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(hass.config.time_zone)
+    now = datetime.datetime.now(tz=tz)
+    recorder_instance = get_instance(hass)
+
+    def _read(suffix):
+        stat_id = _yearly_statistic_id(coordinator.statistic_identifier, suffix)
+        res = get_last_statistics(hass, 12, stat_id, True, {"state"})
+        found = {}
+        for e in res.get(stat_id, []):
+            start = e.get("start")
+            if start is None:
+                continue
+            if hasattr(start, "year"):
+                if start.tzinfo is None:
+                    start = start.replace(tzinfo=dt_timezone.utc)
+                loc = start.astimezone(tz)
+            else:
+                loc = datetime.datetime.fromtimestamp(float(start), tz=tz)
+            found.setdefault((loc.year, loc.month), float(e.get("state") or 0.0))
+        values = []
+        for i in range(12):
+            year = now.year
+            month = now.month - i
+            while month < 1:
+                month += 12
+                year -= 1
+            values.append(round(found.get((year, month), 0.0), 3))
+        return values
+
+    try:
+        coordinator.monthly_pellets = await recorder_instance.async_add_executor_job(_read, "pellets_monthly")
+        coordinator.monthly_dhw = await recorder_instance.async_add_executor_job(_read, "dhw_monthly")
+        logger.info("Månedlig forbrug loadet fra DB: 12 måneder")
+    except Exception as e:
+        logger.debug(f"Kunne ikke loade månedlig forbrug fra DB: {e}")
+        coordinator.monthly_pellets = []
+        coordinator.monthly_dhw = []
 
 
 def _clean_statistic_part(value: str) -> str:
@@ -554,54 +639,364 @@ def _read_daily_from_rtbdata(rtbdata, key: str) -> float:
 
 
 async def async_load_yearly_from_db(hass, coordinator):
-    """Initialiser 12 aars yearly consumption i coordinator memory.
-    Historiske år (1-11) loades fra Store hvis tilgængeligt (fra StokerCloud import).
-    Nuværende år (0) læses altid fra HA DB for at få seneste akkumulerede værdi.
-    Timestamps er 1. jan for hvert år, nyeste først, i HA's lokale tidszone.
-    DHW initialiseres altid - uanset om entity er aktiveret.
-    """
-    stat_identifier = coordinator.statistic_identifier
+    """Loader 12 års forbrug fra HA statistics DB.
+    Index 0 = indeværende år, derefter år bagud. Året bestemmes af rækkens lokale dato.
+    Manglende år = 0.0. DHW loades altid, uanset om entity er aktiveret."""
     from zoneinfo import ZoneInfo
     tz = ZoneInfo(hass.config.time_zone)
-    now_local = datetime.datetime.now(tz=tz)
-    current_year = now_local.year
+    current_year = datetime.datetime.now(tz=tz).year
+    recorder_instance = get_instance(hass)
 
     timestamps = []
     for i in range(12):
         year_start = datetime.datetime(current_year - i, 1, 1, tzinfo=tz)
         timestamps.append(int(year_start.timestamp() * 1000))
 
-    history_data = await coordinator._history_store.async_load()
+    def _read(suffix):
+        stat_id = _yearly_statistic_id(coordinator.statistic_identifier, suffix)
+        res = get_last_statistics(hass, 12, stat_id, True, {"state"})
+        found = {}
+        for e in res.get(stat_id, []):
+            start = e.get("start")
+            if start is None:
+                continue
+            if hasattr(start, "year"):
+                if start.tzinfo is None:
+                    start = start.replace(tzinfo=dt_timezone.utc)
+                loc = start.astimezone(tz)
+            else:
+                loc = datetime.datetime.fromtimestamp(float(start), tz=tz)
+            found.setdefault(loc.year, float(e.get("state") or 0.0))
+        return [round(found.get(current_year - i, 0.0), 3) for i in range(12)]
 
-    stat_id = _yearly_statistic_id(stat_identifier, "pellets_yearly")
-    pellets_sum = await _get_year_state_from_db(hass, stat_id)
-
-    if history_data and isinstance(history_data, dict) and len(history_data.get("pellets", [])) >= 12:
-        pellets_values = list(history_data["pellets"])
-        pellets_values[0] = pellets_sum
-        logger.info(f"Yearly pellets: historiske år loadet fra Store, indeværende år = {pellets_sum} kg")
-    else:
-        pellets_values = [0.0] * 12
-        pellets_values[0] = pellets_sum
-        logger.info(f"Yearly pellets initialiseret: {pellets_sum} kg indeværende år, ingen historisk data")
-
-    coordinator.stokercloud_pellets = pellets_values
+    try:
+        coordinator.stokercloud_pellets = await recorder_instance.async_add_executor_job(_read, "pellets_yearly")
+        coordinator.stokercloud_dhw = await recorder_instance.async_add_executor_job(_read, "dhw_yearly")
+        logger.info("Årligt forbrug loadet fra DB: 12 år")
+    except Exception as e:
+        logger.debug(f"Kunne ikke loade årligt forbrug fra DB: {e}")
+        coordinator.stokercloud_pellets = [0.0] * 12
+        coordinator.stokercloud_dhw = [0.0] * 12
     coordinator.stokercloud_timestamps = timestamps
 
-    # DHW
-    stat_id_dhw = _yearly_statistic_id(stat_identifier, "dhw_yearly")
-    dhw_sum = await _get_year_state_from_db(hass, stat_id_dhw)
 
-    if history_data and isinstance(history_data, dict) and len(history_data.get("dhw", [])) >= 12:
-        dhw_values = list(history_data["dhw"])
-        dhw_values[0] = dhw_sum
-        logger.info(f"Yearly DHW: historiske år loadet fra Store, indeværende år = {dhw_sum} kg")
-    else:
-        dhw_values = [0.0] * 12
-        dhw_values[0] = dhw_sum
+BACKFILL_CHECK_TRIES = 5
+BACKFILL_CHECK_DELAY = 1.0
 
-    coordinator.stokercloud_dhw = dhw_values
 
+def _start_to_local(start, tz):
+    """Gør en rækkes start (datetime eller sekunder) til lokal datetime."""
+    if hasattr(start, "year"):
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=dt_timezone.utc)
+        return start.astimezone(tz)
+    return datetime.datetime.fromtimestamp(float(start), tz=tz)
+
+
+async def _newest_row(hass, statistic_id, tz):
+    """Returnerer (lokal starttid, state) for nyeste række, eller None."""
+    recorder_instance = get_instance(hass)
+
+    def _do_get():
+        return get_last_statistics(hass, 1, statistic_id, True, {"state"})
+
+    try:
+        result = await recorder_instance.async_add_executor_job(_do_get)
+        entries = (result or {}).get(statistic_id) or []
+        if entries and entries[0].get("start") is not None:
+            return (
+                _start_to_local(entries[0]["start"], tz),
+                float(entries[0].get("state") or 0.0),
+            )
+    except Exception as e:
+        logger.debug(f"Kunne ikke læse nyeste række for {statistic_id}: {e}")
+    return None
+
+
+async def _row_confirmed(hass, statistic_id, ts_ms, value):
+    """Vent til nyeste række har start ts_ms og værdien value. True/False."""
+    recorder_instance = get_instance(hass)
+
+    def _do_get():
+        return get_last_statistics(hass, 1, statistic_id, True, {"state"})
+
+    for attempt in range(1, BACKFILL_CHECK_TRIES + 1):
+        try:
+            result = await recorder_instance.async_add_executor_job(_do_get)
+            entries = (result or {}).get(statistic_id) or []
+            if entries and entries[0].get("start") is not None and entries[0].get("state") is not None:
+                start = entries[0]["start"]
+                if hasattr(start, "timestamp"):
+                    start_ms = int(start.timestamp() * 1000)
+                else:
+                    start_ms = int(float(start) * 1000)
+                if start_ms == ts_ms and abs(float(entries[0]["state"]) - float(value)) < 0.0005:
+                    return True
+        except Exception as e:
+            logger.debug(f"Tjek af {statistic_id} fejlede: {e}")
+        if attempt < BACKFILL_CHECK_TRIES:
+            await asyncio.sleep(BACKFILL_CHECK_DELAY)
+    return False
+
+
+def _parse_boiler_array(coordinator, key):
+    """Læs et array fra fyret som liste af tal. Tom liste hvis det mangler."""
+    raw = coordinator.rtbdata.get(key)
+    if not raw:
+        return []
+    try:
+        return [float(v.strip()) for v in str(raw).split("=")[-1].split(",") if v.strip()]
+    except ValueError:
+        return []
+
+async def async_backfill_new_month(hass, coordinator):
+    """Fyld dage, måned og år fra fyret, hvis HA ikke kørte ved midnat til den 1.
+
+    Dage: nyeste daglige række er fra før den 1. i denne måned.
+    Måned: nyeste månedsrække er fra en tidligere måned.
+    År: nyeste årsrække er fra et tidligere år og det er januar.
+    Nedetid midt i en måned dækkes ikke (brug import i Configure).
+    """
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(hass.config.time_zone)
+    now = datetime.datetime.now(tz=tz)
+    today = now.date()
+    now_time = now.time()
+    if now_time >= datetime.time(23, 59, 50) or now_time <= datetime.time(0, 0, 10):
+        return
+
+    month_first = today.replace(day=1)
+    ident = coordinator.statistic_identifier
+    month_ts = int(datetime.datetime(today.year, today.month, 1, tzinfo=tz).timestamp() * 1000)
+    year_ts = int(datetime.datetime(today.year, 1, 1, tzinfo=tz).timestamp() * 1000)
+
+    kinds = [
+        ("pellets", "total_days", "total_months", True, True, True),
+        (
+            "dhw", "dhw_days", "dhw_months",
+            _is_dhw_entity_enabled(hass, coordinator.entry_id, "dhw_daily"),
+            _is_dhw_entity_enabled(hass, coordinator.entry_id, "dhw_monthly"),
+            _is_dhw_entity_enabled(hass, coordinator.entry_id, "dhw_yearly"),
+        ),
+    ]
+    helper2 = {}
+
+    for name, day_key, month_key, day_on, month_on, year_on in kinds:
+        days = _parse_boiler_array(coordinator, f"consumption_data/{day_key}")
+        months = _parse_boiler_array(coordinator, f"consumption_data/{month_key}")
+        if len(days) < today.day or len(months) < today.month:
+            continue
+
+        day_values = days[:today.day]
+        month_value = round(months[today.month - 1], 3)
+
+        day_row = await _newest_row(hass, _yearly_statistic_id(ident, f"{name}_daily"), tz)
+        month_row = await _newest_row(hass, _yearly_statistic_id(ident, f"{name}_monthly"), tz)
+        year_row = await _newest_row(hass, _yearly_statistic_id(ident, f"{name}_yearly"), tz)
+
+        need_days = day_on and day_row is not None and day_row[0].date() < month_first
+        need_month = month_on and month_row is not None and (month_row[0].year, month_row[0].month) < (today.year, today.month)
+        need_year = (
+            year_on and year_row is not None and (
+                (year_row[0].year < today.year and today.month == 1)
+                or (need_month and year_row[0].year == today.year)
+            )
+        )
+
+        if need_days:
+            for i, value in enumerate(day_values):
+                d = month_first + datetime.timedelta(days=i)
+                ts_ms = int(datetime.datetime(d.year, d.month, d.day, tzinfo=tz).timestamp() * 1000)
+                await async_inject_daily_statistics(hass, ident, f"{name}_daily", ts_ms, value)
+            if not await _row_confirmed(
+                hass, _yearly_statistic_id(ident, f"{name}_daily"), ts_ms, day_values[-1],
+            ):
+                logger.warning("Bagudfyldning %s: dage kunne ikke læses tilbage fra DB", name)
+            helper2[name] = day_values[-1]
+
+        ok_month = False
+        if need_month:
+            await async_inject_daily_statistics(hass, ident, f"{name}_monthly", month_ts, month_value)
+            ok_month = await _row_confirmed(
+                hass, _yearly_statistic_id(ident, f"{name}_monthly"), month_ts, month_value,
+            )
+            if not ok_month:
+                logger.warning("Bagudfyldning %s: måned kunne ikke læses tilbage fra DB", name)
+        elif need_year:
+            ok_month = await _row_confirmed(
+                hass, _yearly_statistic_id(ident, f"{name}_monthly"), month_ts, month_value,
+            )
+
+        if need_year and ok_month:
+            if year_row[0].year == today.year:
+                new_year = round(year_row[1] + month_value, 3)
+            else:
+                new_year = month_value
+            await async_inject_yearly_statistics(hass, ident, f"{name}_yearly", [year_ts], [new_year])
+            if not await _row_confirmed(
+                hass, _yearly_statistic_id(ident, f"{name}_yearly"), year_ts, new_year,
+            ):
+                logger.warning("Bagudfyldning %s: år kunne ikke læses tilbage fra DB", name)
+            helper2.setdefault(name, day_values[-1])
+        elif need_year:
+            logger.warning("Bagudfyldning %s: år ikke skrevet, måned ikke bekræftet", name)
+
+    if helper2:
+        if "pellets" in helper2:
+            coordinator._helper2_pellets = helper2["pellets"]
+        if "dhw" in helper2:
+            coordinator._helper2_dhw = helper2["dhw"]
+        await coordinator._helper2_store.async_save(
+            {"helper2_pellets": coordinator._helper2_pellets, "helper2_dhw": coordinator._helper2_dhw}
+        )
+        await async_load_yearly_from_db(hass, coordinator)
+
+CORRECTION_AFTER = datetime.time(0, 1, 0)
+CORRECTION_MIN_DIFF = 0.0005
+
+
+async def _find_row(hass, statistic_id, ts_ms):
+    """Returnerer state for rækken med starttidspunkt ts_ms blandt de nyeste rækker, ellers None."""
+    recorder_instance = get_instance(hass)
+
+    def _do_get():
+        return get_last_statistics(hass, 5, statistic_id, True, {"state"})
+
+    try:
+        result = await recorder_instance.async_add_executor_job(_do_get)
+        for entry in (result or {}).get(statistic_id) or []:
+            start = entry.get("start")
+            if start is None or entry.get("state") is None:
+                continue
+            if hasattr(start, "timestamp"):
+                start_ms = int(start.timestamp() * 1000)
+            else:
+                start_ms = int(float(start) * 1000)
+            if start_ms == ts_ms:
+                return float(entry["state"])
+    except Exception as e:
+        logger.debug(f"Kunne ikke finde række i {statistic_id}: {e}")
+    return None
+
+
+async def _wait_row(hass, statistic_id, ts_ms, value):
+    """Vent til rækken med starttidspunkt ts_ms har værdien value. True/False."""
+    for attempt in range(1, BACKFILL_CHECK_TRIES + 1):
+        found = await _find_row(hass, statistic_id, ts_ms)
+        if found is not None and abs(found - float(value)) < 0.0005:
+            return True
+        if attempt < BACKFILL_CHECK_TRIES:
+            await asyncio.sleep(BACKFILL_CHECK_DELAY)
+    return False
+
+
+async def async_correct_yesterday(hass, coordinator):
+    """Ret i går's dag, måned og år efter midnat, hvis fyret har mere end HA DB.
+
+    Fyret lægger den sidste 5-minutters blok ind i gårsdagens slot lige efter
+    midnat. Den blok når HA aldrig at læse, fordi HA efter midnat kun læser
+    dagens nye slot. Kører højst en gang pr. dag, tidligst kl. 00:01.
+    Rettes kun hvis fyrets tal er højere end HA DB.
+    """
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(hass.config.time_zone)
+    now = datetime.datetime.now(tz=tz)
+    today = now.date()
+    now_time = now.time()
+    if now_time < CORRECTION_AFTER or now_time >= datetime.time(23, 59, 50):
+        return
+
+    if not coordinator._correction_loaded:
+        data = await coordinator._correction_store.async_load()
+        if isinstance(data, dict):
+            coordinator._correction_date = data.get("date")
+        coordinator._correction_loaded = True
+    if coordinator._correction_date == today.isoformat():
+        return
+
+    yday = today - datetime.timedelta(days=1)
+    new_month = yday.month != today.month
+    ident = coordinator.statistic_identifier
+    y_ts = int(datetime.datetime(yday.year, yday.month, yday.day, tzinfo=tz).timestamp() * 1000)
+    m_ts = int(datetime.datetime(yday.year, yday.month, 1, tzinfo=tz).timestamp() * 1000)
+    yr_ts = int(datetime.datetime(yday.year, 1, 1, tzinfo=tz).timestamp() * 1000)
+
+    kinds = [
+        ("pellets", "total_days", "total_months", True, True, True),
+        (
+            "dhw", "dhw_days", "dhw_months",
+            _is_dhw_entity_enabled(hass, coordinator.entry_id, "dhw_daily"),
+            _is_dhw_entity_enabled(hass, coordinator.entry_id, "dhw_monthly"),
+            _is_dhw_entity_enabled(hass, coordinator.entry_id, "dhw_yearly"),
+        ),
+    ]
+    wrote_any = False
+    all_ok = True
+
+    for name, day_key, month_key, day_on, month_on, year_on in kinds:
+        if not day_on:
+            continue
+        days = _parse_boiler_array(coordinator, f"consumption_data/{day_key}")
+        months = _parse_boiler_array(coordinator, f"consumption_data/{month_key}")
+        if len(days) < yday.day or len(months) < yday.month:
+            continue
+
+        b_day = round(days[yday.day - 1], 3)
+        b_month = round(months[yday.month - 1], 3)
+
+        day_id = _yearly_statistic_id(ident, f"{name}_daily")
+        month_id = _yearly_statistic_id(ident, f"{name}_monthly")
+        year_id = _yearly_statistic_id(ident, f"{name}_yearly")
+
+        ha_day = await _find_row(hass, day_id, y_ts)
+        if ha_day is None:
+            continue
+        diff = round(b_day - ha_day, 3)
+
+        last = None
+        if diff > CORRECTION_MIN_DIFF:
+            await async_inject_daily_statistics(hass, ident, f"{name}_daily", y_ts, b_day)
+            last = (day_id, y_ts, b_day)
+
+        if month_on:
+            ha_month = await _find_row(hass, month_id, m_ts)
+            if ha_month is not None:
+                if new_month:
+                    fix_month = b_month if b_month > ha_month + CORRECTION_MIN_DIFF else None
+                else:
+                    fix_month = round(ha_month + diff, 3) if diff > CORRECTION_MIN_DIFF else None
+                if fix_month is not None:
+                    await async_inject_daily_statistics(hass, ident, f"{name}_monthly", m_ts, fix_month)
+                    last = (month_id, m_ts, fix_month)
+
+        fix_year = None
+        if year_on and diff > CORRECTION_MIN_DIFF:
+            ha_year = await _find_row(hass, year_id, yr_ts)
+            if ha_year is not None:
+                fix_year = round(ha_year + diff, 3)
+                await async_inject_yearly_statistics(hass, ident, f"{name}_yearly", [yr_ts], [fix_year])
+                last = (year_id, yr_ts, fix_year)
+
+        if last is not None:
+            wrote_any = True
+            logger.info(
+                "Korrektion %s for %s: fyr dag %.3f, HA dag %.3f (+%.3f)",
+                name, yday.isoformat(), b_day, ha_day, max(diff, 0.0),
+            )
+            if not await _wait_row(hass, last[0], last[1], last[2]):
+                all_ok = False
+                logger.warning("Korrektion %s: sidste række kunne ikke læses tilbage fra DB", name)
+
+    if not all_ok:
+        return
+
+    if wrote_any:
+        await async_load_daily_from_db(hass, coordinator)
+        await async_load_monthly_from_db(hass, coordinator)
+        await async_load_yearly_from_db(hass, coordinator)
+
+    coordinator._correction_date = today.isoformat()
+    await coordinator._correction_store.async_save({"date": coordinator._correction_date})
 
 async def async_setup(hass: HomeAssistant, config: dict):
     """Set up the NBE component."""
@@ -748,7 +1143,10 @@ async def async_setup_entry(hass, entry):
         await async_import_daily_from_boiler(hass, coordinator)
     else:
         logger.info("Daglig statistik fundet i DB - loader...")
+        await async_backfill_new_month(hass, coordinator)
         await async_load_daily_from_db(hass, coordinator)
+
+    await async_load_monthly_from_db(hass, coordinator)
 
     coordinator.async_update_listeners()
 
@@ -952,11 +1350,7 @@ async def async_setup_entry(hass, entry):
             max_retries = 3
             for attempt in range(max_retries):
                 try:
-                    result = await hass.async_add_executor_job(locked_set, path, value)
-
-                    if result != ('OK',):
-                        raise ValueError(f"Boiler did not confirm setting {path}: {result!r}")
-
+                    await hass.async_add_executor_job(locked_set, path, value)
                     ok += 1
                     if attempt > 0:
                         logger.info(f"Restore retry succeeded for {path} (attempt {attempt + 1})")
@@ -1118,16 +1512,22 @@ class RTBDataCoordinator(DataUpdateCoordinator):
         self.settings_metadata = {}        
         self.info_message = 0
         self.info_messages = []
-        self._info_parse_warned = False
         self.translations = {"boiler_state": {}, "boiler_substate": {}, "boiler_info": {}}
         self.proxy_lock = proxy_lock
         self.last_raw_data = []
+        self.last_poll_status = {}
+        self.last_poll_time = None
+        self.last_info_items = None
+        self.last_info_raw = None
+        self.last_info_ignored = []        
         self.stokercloud_pellets = [] 
         self.stokercloud_dhw = []
         self.stokercloud_timestamps = []
         self.stokercloud_daily_pellets = []
         self.stokercloud_daily_dhw = []
         self.stokercloud_daily_timestamps = []
+        self.monthly_pellets = []
+        self.monthly_dhw = []
         self._helper2_pellets = None
         self._helper2_dhw = None 
         self._last_known_day = None
@@ -1136,6 +1536,9 @@ class RTBDataCoordinator(DataUpdateCoordinator):
         self._alarm_store = Store(hass, 1, f"{DOMAIN}_alarm_history_{entry_id}")
         self._helper2_store = Store(hass, 1, f"{DOMAIN}_helper2_{entry_id}")
         self._history_store = Store(hass, 1, f"{DOMAIN}_yearly_history_{entry_id}")
+        self._correction_date = None
+        self._correction_loaded = False
+        self._correction_store = Store(hass, 1, f"{DOMAIN}_correction_{entry_id}")
         self._ash_reset_value = 2000
         self._ash_reset_store = Store(hass, 1, f"{DOMAIN}_ash_reset_{entry_id}")        
         self._settings_log = []
@@ -1156,15 +1559,21 @@ class RTBDataCoordinator(DataUpdateCoordinator):
         def fetch():
             results = {}
 
+            import time
             with self.proxy_lock:
                 for group in self.proxy.settings:
-                    try:
-                        response = self.proxy.make_request(3, f"{group}.*")
-                        results[group] = response.payload
-                    except Exception as err:
-                        logger.warning(
-                            "NBE metadata failed for %s: %s", group, err
-                        )
+                    for attempt in range(1, 4):
+                        try:
+                            response = self.proxy.make_request(3, f"{group}.*")
+                            results[group] = response.payload
+                            break
+                        except Exception as err:
+                            logger.warning(
+                                "NBE metadata failed for %s (attempt %s/3): %s",
+                                group, attempt, err
+                            )
+                            if attempt < 3:
+                                time.sleep(1)
 
             return results
 
@@ -1327,55 +1736,13 @@ class RTBDataCoordinator(DataUpdateCoordinator):
             })
         return result
 
-    @staticmethod
-    def _parse_info_payload(data):
-        """Parse the info/ response into a list of non-zero message numbers.
-
-        Each element is parsed on its own, so one malformed element (hidden
-        characters, a 'key=' prefix etc.) cannot discard the valid ones.
-        Returns (nums, bad) where bad lists the elements that needed cleanup
-        or could not be parsed.
-        """
-        raw = ','.join(str(item) for item in (data or []))
-        nums = []
-        bad = []
-        for part in raw.split(','):
-            p = part.strip()
-            if not p:
-                continue
-            try:
-                n = int(p)
-            except ValueError:
-                bad.append(p)
-                match = re.search(r'\d+', p)
-                if not match:
-                    continue
-                n = int(match.group())
-            if n != 0 and n not in nums:
-                nums.append(n)
-        return nums, bad
-
-    async def _async_update_info(self, locked_get):
-        """Fetch info/ in its own try/except, keeping last known Info on failure."""
-        logger.debug("Fetching info/...")
-        try:
-            data = await self.hass.async_add_executor_job(locked_get, 'info/')
-        except Exception as e:
-            logger.warning("Info update failed - keeping last known Info: %s", e)
-            return
-
-        nums, bad = self._parse_info_payload(data)
-        if bad:
-            # Raw payload logged with repr() so hidden characters are visible.
-            # Warning once per HA start, debug afterwards to avoid log spam.
-            log = logger.debug if self._info_parse_warned else logger.warning
-            log("Info payload contained unexpected elements %r (raw: %r) - parsed as %s",
-                bad, data, nums)
-            self._info_parse_warned = True
-
-        self.info_messages = nums
-        self.info_message = nums[0] if nums else 0
-        logger.debug(f"  ✓ Info messages: {self.info_messages} (raw: {data!r})")
+    def _record_poll(self, endpoint, data=None, error=None):
+        """Husk resultatet af en enkelt læsning, til diagnostics."""
+        self.last_poll_status[endpoint] = {
+            "ok": error is None,
+            "items": len(data) if data else 0,
+            "error": None if error is None else f"{type(error).__name__}: {error}",
+        }
 
     async def _async_update_data(self):
         """Fetch ALLE data fra fyret."""
@@ -1424,6 +1791,8 @@ class RTBDataCoordinator(DataUpdateCoordinator):
             _tz = _ZI(self.hass.config.time_zone)
             _poll_start = datetime.datetime.now(tz=_tz)
             _current_day = _poll_start.day
+            self.last_poll_status = {}
+            self.last_poll_time = _poll_start.isoformat(timespec="seconds")            
             if self._last_known_day is not None and _current_day != self._last_known_day:
                 logger.info(f"Dag-skift detekteret: {self._last_known_day} → {_current_day}")
                 _new_ts = _today_ts_ms(self.hass)
@@ -1436,7 +1805,7 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                     self.hass, self.statistic_identifier, "pellets_daily",
                     _new_ts, 0.0
                 )
-                if _is_dhw_entity_enabled(self.hass, self.entry_id):
+                if _is_dhw_entity_enabled(self.hass, self.entry_id, "dhw_daily"):
                     await async_inject_daily_statistics(
                         self.hass, self.statistic_identifier, "dhw_daily",
                         _new_ts, 0.0
@@ -1445,33 +1814,84 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                 self._helper2_dhw = 0.0
                 await self._helper2_store.async_save({"helper2_pellets": 0.0, "helper2_dhw": 0.0})
                 logger.info("Dag-skift: 0.0 skrevet til DB, helper2 reset til 0.0")
+                if _current_day == 1:
+                    _month_ts = _current_month_ts_ms(self.hass)
+                    await async_inject_daily_statistics(
+                        self.hass, self.statistic_identifier, "pellets_monthly", _month_ts, 0.0
+                    )
+                    if _is_dhw_entity_enabled(self.hass, self.entry_id, "dhw_monthly"):
+                        await async_inject_daily_statistics(
+                            self.hass, self.statistic_identifier, "dhw_monthly", _month_ts, 0.0
+                        )
+                    if _poll_start.month == 1:
+                        _year_ts = _current_year_ts_ms(self.hass)
+                        await async_inject_yearly_statistics(
+                            self.hass, self.statistic_identifier, "pellets_yearly", [_year_ts], [0.0]
+                        )
+                        if _is_dhw_entity_enabled(self.hass, self.entry_id, "dhw_yearly"):
+                            await async_inject_yearly_statistics(
+                                self.hass, self.statistic_identifier, "dhw_yearly", [_year_ts], [0.0]
+                            )
+                    await async_load_monthly_from_db(self.hass, self)
+                    if _poll_start.month == 1:
+                        await async_load_yearly_from_db(self.hass, self)
             self._last_known_day = _current_day
 
             logger.debug("Fetching operating_data/...")
             try:
                 data = await self.hass.async_add_executor_job(locked_get, 'operating_data/')
+                self._record_poll('operating_data/', data)
                 if data:
                     all_data.extend(data)
                     logger.debug(f"  ✓ Got {len(data)} operating_data items")
-            except PollReadError:
+            except PollReadError as e:
+                self._record_poll('operating_data/', error=e)
                 raise
             except Exception as e:
+                self._record_poll('operating_data/', error=e)
                 logger.debug(f"  ✗ Error fetching operating_data: {e}")
 
-            # Info as poll nr. 2: operating_data/ above acts as the connection
-            # check, and nothing later in the poll (settings, StokerCloud delta,
-            # midnight return) can prevent the info messages from updating.
-            await self._async_update_info(locked_get)
+            logger.debug("Fetching info/...")
+            try:
+                data = await self.hass.async_add_executor_job(locked_get, 'info/')
+                raw = ','.join(data or [])
+                self.last_info_items = list(data or [])
+                self.last_info_raw = raw
+                ignored = []
+                nums = []
+                for p in raw.split(','):
+                    digits = re.sub(r'[^0-9]', '', p)
+                    if not digits:
+                        if p.strip():
+                            logger.debug("Info: ignoring element %r (raw payload %r)", p, raw)
+                            ignored.append(p.strip())
+                        continue
+                    n = int(digits)
+                    if n != 0:
+                        nums.append(n)
+                self.info_messages = nums
+                self.info_message = nums[0] if nums else 0
+                self.last_info_ignored = ignored
+                self._record_poll('info/', data)
+                logger.debug(f"  ✓ Info messages: {self.info_messages}")
+            except Exception as e:
+                self._record_poll('info/', error=e)
+                logger.warning(
+                    "Info update failed - keeping last known Info: %s", e
+                )
 
             logger.debug("Fetching advanced_data/...")
             try:
                 data = await self.hass.async_add_executor_job(locked_get, 'advanced_data/')
+                self._record_poll('advanced_data/', data)
                 if data:
                     all_data.extend(data)
                     logger.debug(f"  ✓ Got {len(data)} advanced_data items")
-            except PollReadError:
+            except PollReadError as e:
+                self._record_poll('advanced_data/', error=e)
                 raise
             except Exception as e:
+                self._record_poll('advanced_data/', error=e)
                 logger.debug(f"  ✗ Error fetching advanced_data: {e}")
 
             logger.debug("Fetching consumption_data individually...")
@@ -1486,12 +1906,15 @@ class RTBDataCoordinator(DataUpdateCoordinator):
             ]:
                 try:
                     data = await self.hass.async_add_executor_job(locked_get, key)
+                    self._record_poll(key, data)
                     if data:
                         all_data.extend(data)
                         logger.debug(f"  ✓ Got {key}")
-                except PollReadError:
+                except PollReadError as e:
+                    self._record_poll(key, error=e)
                     raise
                 except Exception as e:
+                    self._record_poll(key, error=e)
                     logger.debug(f"  ✗ No data for {key}")
             for endpoint in [
                 'settings/boiler/',
@@ -1514,12 +1937,15 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                 logger.debug(f"Fetching {endpoint}...")
                 try:
                     data = await self.hass.async_add_executor_job(locked_get, endpoint)
+                    self._record_poll(endpoint, data)
                     if data:
                         all_data.extend(data)
                         logger.debug(f"  ✓ Got {len(data)} items from {endpoint}")
-                except PollReadError:
+                except PollReadError as e:
+                    self._record_poll(endpoint, error=e)
                     raise
                 except Exception as e:
+                    self._record_poll(endpoint, error=e)
                     logger.debug(f"  ✗ Error fetching {endpoint}: {e}")
 
             if all_data:
@@ -1554,6 +1980,8 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                 'settings/hopper/trip2',
                 'settings/hopper/content',
                 'settings/cleaning/trip_countdown',
+                'settings/misc/xtea_key',
+                'settings/misc/rsa_key',                
             }
 
             current_settings_snapshot = {
@@ -1630,6 +2058,42 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                     return parts[current_d] if len(parts) > current_d else None
                 except (ValueError, IndexError):
                     return None
+                    
+            if (
+                self.stokercloud_daily_pellets
+                and self.stokercloud_daily_timestamps
+                and not _skip_delta
+            ):
+                _first_date = datetime.datetime.fromtimestamp(
+                    self.stokercloud_daily_timestamps[0] / 1000, tz=_tz
+                ).date()
+                if _first_date != _poll_start.date():
+                    _fix_pellets = _read_daily_field("consumption_data/total_days")
+                    if _fix_pellets is not None:
+                        _fix_ts = _today_ts_ms(self.hass)
+                        logger.warning(
+                            "Ingen daglig række for i dag (nyeste: %s) - opretter fra fyrets dagsværdi",
+                            _first_date,
+                        )
+                        self.stokercloud_daily_pellets = [_fix_pellets] + self.stokercloud_daily_pellets[:30]
+                        self.stokercloud_daily_timestamps = [_fix_ts] + self.stokercloud_daily_timestamps[:30]
+                        await async_inject_daily_statistics(
+                            self.hass, self.statistic_identifier, "pellets_daily",
+                            _fix_ts, _fix_pellets
+                        )
+                        self._helper2_pellets = _fix_pellets
+                        _fix_dhw = _read_daily_field("consumption_data/dhw_days")
+                        if self.stokercloud_daily_dhw and _fix_dhw is not None:
+                            self.stokercloud_daily_dhw = [_fix_dhw] + self.stokercloud_daily_dhw[:30]
+                            if _is_dhw_entity_enabled(self.hass, self.entry_id, "dhw_daily"):
+                                await async_inject_daily_statistics(
+                                    self.hass, self.statistic_identifier, "dhw_daily",
+                                    _fix_ts, _fix_dhw
+                                )
+                            self._helper2_dhw = _fix_dhw
+                        await self._helper2_store.async_save(
+                            {"helper2_pellets": self._helper2_pellets, "helper2_dhw": self._helper2_dhw}
+                        )                    
 
             if self.stokercloud_pellets and self.stokercloud_timestamps:
                 self.stokercloud_timestamps[0] = _current_year_ts_ms(self.hass)
@@ -1658,10 +2122,22 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                                 self.hass, self.statistic_identifier, "pellets_daily",
                                 self.stokercloud_daily_timestamps[0], new_sum_daily
                             )
+                        stat_id_month = _yearly_statistic_id(self.statistic_identifier, "pellets_monthly")
+                        db_sum_month = await _get_month_state_from_db(self.hass, stat_id_month)
+                        new_sum_month = round(db_sum_month + delta, 3)
+                        await async_inject_daily_statistics(
+                            self.hass, self.statistic_identifier, "pellets_monthly",
+                            _current_month_ts_ms(self.hass), new_sum_month
+                        )
+                        if self.monthly_pellets:
+                            self.monthly_pellets[0] = new_sum_month
                     self._helper2_pellets = helper1
                     await self._helper2_store.async_save({"helper2_pellets": self._helper2_pellets, "helper2_dhw": self._helper2_dhw})
 
-            if _is_dhw_entity_enabled(self.hass, self.entry_id) and self.stokercloud_dhw and self.stokercloud_timestamps:
+            dhw_year_on = _is_dhw_entity_enabled(self.hass, self.entry_id, "dhw_yearly")
+            dhw_day_on = _is_dhw_entity_enabled(self.hass, self.entry_id, "dhw_daily")
+            dhw_month_on = _is_dhw_entity_enabled(self.hass, self.entry_id, "dhw_monthly")
+            if (dhw_year_on or dhw_day_on or dhw_month_on) and self.stokercloud_dhw and self.stokercloud_timestamps:
                 self.stokercloud_timestamps[0] = _current_year_ts_ms(self.hass)
                 stat_id_dhw = _yearly_statistic_id(self.statistic_identifier, "dhw_yearly")
                 helper1_dhw = _read_daily_field("consumption_data/dhw_days")
@@ -1672,14 +2148,15 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                         self._helper2_dhw = 0.0
                     if helper1_dhw > self._helper2_dhw and not _skip_delta:
                         delta_dhw = helper1_dhw - self._helper2_dhw
-                        db_sum_dhw = await _get_year_state_from_db(self.hass, stat_id_dhw)
-                        new_sum_dhw = round(db_sum_dhw + delta_dhw, 3)
-                        self.stokercloud_dhw[0] = new_sum_dhw
-                        await async_inject_yearly_statistics(
-                            self.hass, self.statistic_identifier, "dhw_yearly",
-                            [self.stokercloud_timestamps[0]], [new_sum_dhw]
-                        )
-                        if self.stokercloud_daily_dhw and self.stokercloud_daily_timestamps:
+                        if dhw_year_on:
+                            db_sum_dhw = await _get_year_state_from_db(self.hass, stat_id_dhw)
+                            new_sum_dhw = round(db_sum_dhw + delta_dhw, 3)
+                            self.stokercloud_dhw[0] = new_sum_dhw
+                            await async_inject_yearly_statistics(
+                                self.hass, self.statistic_identifier, "dhw_yearly",
+                                [self.stokercloud_timestamps[0]], [new_sum_dhw]
+                            )
+                        if dhw_day_on and self.stokercloud_daily_dhw and self.stokercloud_daily_timestamps:
                             stat_id_dhw_daily = _yearly_statistic_id(self.statistic_identifier, "dhw_daily")
                             db_sum_dhw_daily = await _get_today_state_from_db(self.hass, stat_id_dhw_daily)
                             new_sum_dhw_daily = round(db_sum_dhw_daily + delta_dhw, 3)
@@ -1688,8 +2165,24 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                                 self.hass, self.statistic_identifier, "dhw_daily",
                                 self.stokercloud_daily_timestamps[0], new_sum_dhw_daily
                             )
+                        if dhw_month_on:
+                            stat_id_dhw_month = _yearly_statistic_id(self.statistic_identifier, "dhw_monthly")
+                            db_sum_dhw_month = await _get_month_state_from_db(self.hass, stat_id_dhw_month)
+                            new_sum_dhw_month = round(db_sum_dhw_month + delta_dhw, 3)
+                            await async_inject_daily_statistics(
+                                self.hass, self.statistic_identifier, "dhw_monthly",
+                                _current_month_ts_ms(self.hass), new_sum_dhw_month
+                            )
+                            if self.monthly_dhw:
+                                self.monthly_dhw[0] = new_sum_dhw_month
                     self._helper2_dhw = helper1_dhw
                     await self._helper2_store.async_save({"helper2_pellets": self._helper2_pellets, "helper2_dhw": self._helper2_dhw})
+
+            if all_data:
+                try:
+                    await async_correct_yesterday(self.hass, self)
+                except Exception as e:
+                    logger.warning("Korrektion af i går fejlede: %s", e)
 
             return all_data
 
@@ -1705,4 +2198,4 @@ class RTBDataCoordinator(DataUpdateCoordinator):
 
         except Exception as e:
             logger.error(f"Error fetching data: {e}")
-            return None
+            return None          

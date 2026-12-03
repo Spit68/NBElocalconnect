@@ -20,7 +20,12 @@
   "options": {
     "error": {
       "missing_password": "Adgangskode er påkrævet",
-      "missing_stokercloud_username": "StokerCloud brugernavn er påkrævet når import er aktiveret"
+      "missing_stokercloud_username": "StokerCloud brugernavn er påkrævet når import er aktiveret",
+      "month_both_sources": "Vælg kun én kilde (FYR eller DAGE) pr. måned",
+      "year_both_sources": "Vælg kun én kilde (Stokercloud eller Måneder) pr. år"
+    },
+    "abort": {
+      "import_check_failed": "Databasen var ikke klar efter forrige import. Der er ikke skrevet mere. Prøv igen om lidt."
     },
     "step": {
       "init": {
@@ -29,10 +34,33 @@
           "serial": "Serienummer:",
           "password": "Adgangskode:",
           "ip_address": "Kedel IP-adresse (efterlad tom for auto-opdagelse)",
-          "stokercloud_enabled": "Importer årligt forbrug fra StokerCloud",
-          "stokercloud_username": "StokerCloud brugernavn"
+          "stokercloud_enabled": "Vælg år der skal importeres (StokerCloud eller sum af måneder fra HA database)",
+          "stokercloud_username": "StokerCloud brugernavn",
+          "import_days": "Vælg dage der skal importeres til HA databasen fra fyret",
+          "import_months": "Vælg måneder der skal importeres (fyret eller sum af dage fra HA database)"		  
         }
-      }
+      },
+      "daily": {
+        "title": "Importér dage",
+        "description": "Sæt kryds ved de dage, der skal importeres. Nyeste dag står øverst. Værdier i kg: fyr - DB | DHW - DB.",
+        "data": {
+          "days": "Dage"
+        }
+      },
+      "months": {
+        "title": "Importér måneder",
+        "description": "Sæt kryds ved de måneder, der skal importeres. Nuværende måned står øverst. FYR = fyrets månedsværdi, DAGE = sum af dagsrækkerne i DB (! = ufuldstændig måned). Værdier i kg. Vælg én kilde pr. måned, ellers bruges FYR.",
+        "data": {
+          "months": "Måneder"
+        }
+      },
+      "years": {
+        "title": "Importér år",
+        "description": "Sæt kryds ved de år, der skal importeres. Nuværende år står øverst. SC = StokerCloud, MÅNEDER = sum af månedsrækkerne i DB (! = ufuldstændigt år). Værdier i kg. Vælg én kilde pr. år.",
+        "data": {
+          "years": "År"
+        }
+      }	  
     }
   }
 }

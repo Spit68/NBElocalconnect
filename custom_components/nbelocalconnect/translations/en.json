@@ -20,8 +20,13 @@
   "options": {
     "error": {
       "missing_password": "Password is required",
-      "missing_stokercloud_username": "StokerCloud username is required when import is enabled"
+      "missing_stokercloud_username": "StokerCloud username is required when import is enabled",
+      "month_both_sources": "Pick only one source (FYR or DAGE) per month",
+      "year_both_sources": "Pick only one source (Stokercloud or Months) per year"	  
     },
+    "abort": {
+      "import_check_failed": "Database was not ready after the previous import. Nothing more was written. Try again shortly."
+    },	
     "step": {
       "init": {
         "description": "Update the connection settings for your NBE boiler.",
@@ -29,10 +34,34 @@
           "serial": "Serial no:",
           "password": "Password:",
           "ip_address": "Controller IP (leave empty for auto discovery)",
-          "stokercloud_enabled": "Import yearly consumption data from StokerCloud",
-          "stokercloud_username": "StokerCloud Username"
+          "stokercloud_enabled": "Select years to import (StokerCloud or sum of months from HA database)",
+          "stokercloud_username": "StokerCloud Username",
+          "import_days": "Select days to import to the HA database from boiler",
+          "import_months": "Select months to import (boiler or sum of days from HA database)"		  
         }
-      }
+      },
+      "daily": {
+        "title": "Import days",
+        "description": "Tick the days to import. The newest day is first. Values in kg: boiler - DB | DHW - DB.",
+        "data": {
+          "days": "Days"
+        }
+      },
+      "months": {
+        "title": "Import months",
+        "description": "Tick the months to import. The current month is first. FYR = the boiler's month value, DAGE = sum of the daily rows in the DB (! = incomplete month). Values in kg. Pick one source per month, otherwise FYR is used.",
+        "data": {
+          "months": "Months"
+        }
+      },
+      "years": {
+        "title": "Import years",
+        "description": "Tick the years to import. The current year is first. SC = StokerCloud, MÅNEDER = sum of the monthly rows in the DB (! = incomplete year). Values in kg. Pick one source per year.",
+        "data": {
+          "years": "Years"
+        }
+      }	  
     }
+	
   }
 }

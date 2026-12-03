@@ -77,16 +77,25 @@ class Proxy:
 
         request.payload = 'misc.rsa_key'
         request.function = 1
-        request.sequencenumber += 1
-        self.s.sendto(request.encode() , self.addr)
-        data, server = self.s.recvfrom(4096)
-        self.response.decode(data)
+        request.sequencenumber = (request.sequencenumber % 99) + 1
+        request.public_key = None
         try:
+            self.s.sendto(request.encode(), self.addr)
+            data, server = self.s.recvfrom(4096)
+            self.response.decode(data)
             key = self.response.payload.split('rsa_key=')[1]
             key = base64.b64decode(key)
             request.public_key = RSA.importKey(key)
-        except IOError: #Exception as e:
-            request.public_key = None
+        except Exception as e:
+            _LOGGER.warning(
+                "RSA key not available, continuing without it "
+                "(changing settings will not work): %s", e
+            )
+
+        serial_from_boiler = str(res.get('Serial', '')).strip()
+        if serial_from_boiler.isdigit():
+            request.controllerid = serial_from_boiler.zfill(6)
+
         request.pincode = self.password
         self.request = request
 

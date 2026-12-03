@@ -26,6 +26,12 @@ ALL_T_OPTIONS = {
     "T6": 6, "T7": 7, "T8": 8, "T9": 9, "T10": 10,
 }
 
+# Text shown after the T-number in the dropdown (display only, not part of the option
+T_DESCRIPTIONS = {
+    1: "Boiler temp",
+    10: "Photo sensor",
+}
+
 ALL_T_WITH_WWW_OPTIONS = {
     "WWW temp.": 0,
     **{
@@ -33,6 +39,16 @@ ALL_T_WITH_WWW_OPTIONS = {
         for label, value in ALL_T_OPTIONS.items()
         if value != 0
     }
+}
+
+# Extra outputs/inputs on the expansion board (settings/misc/expansion_module = 1)
+EXT_L_OPTIONS = {f"L{n}": n for n in range(14, 21)}   # L14 - L20
+EXT_T_OPTIONS = {f"T{n}": n for n in range(11, 19)}   # T11 - T18
+
+# L keys that must NOT be offered L14 and up (speed-controlled, cannot use the expansion board)
+NO_EXPANSION_L_KEYS = {
+    'settings/sun/output_pump',
+    'settings/fan/output_exhaust',
 }
 
 # All keys using L-numbers (used for 'in use' filtering)
@@ -156,14 +172,20 @@ def _get_option_type(key: str) -> str:
     return 'specific'
 
 
-def _get_base_option_map(key: str) -> dict:
-    """Get base option map for a key."""
+def _get_base_option_map(key: str, expansion: bool = False) -> dict:
+    """Get base option map for a key. With the expansion board the extra L/T values are added."""
     opt_type = _get_option_type(key)
     if opt_type == 'L':
+        if expansion and key not in NO_EXPANSION_L_KEYS:
+            return {**ALL_L_OPTIONS, **EXT_L_OPTIONS}
         return ALL_L_OPTIONS
     if opt_type == 'T_WWW':
+        if expansion:
+            return {**ALL_T_WITH_WWW_OPTIONS, **EXT_T_OPTIONS}
         return ALL_T_WITH_WWW_OPTIONS
     if opt_type == 'T':
+        if expansion:
+            return {**ALL_T_OPTIONS, **EXT_T_OPTIONS}
         return ALL_T_OPTIONS
     return SPECIFIC_OPTIONS.get(key, {})
 
@@ -204,7 +226,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
 
         uid = f"{entry_id}_v2_sel_{key.replace('/', '_')}"
         entities.append(
-            NBESettingsSelect(coordinator, hass, name, key, uid, option_map)
+            NBESettingsSelect(coordinator, hass, name, key, uid)
         )
         _LOGGER.debug(f"Created settings select: {name} ({key})")
 
@@ -301,15 +323,28 @@ class NBEBackupSelectEntity(CoordinatorEntity, SelectEntity):
 class NBESettingsSelect(CoordinatorEntity, SelectEntity):
     """Select entity for a boiler setting with discrete options."""
 
-    def __init__(self, coordinator, hass, name, client_key, uid, base_option_map):
+    def __init__(self, coordinator, hass, name, client_key, uid):
         super().__init__(coordinator)
         self._hass = hass
         self._name = name
         self.client_key = client_key
         self.uid = uid
-        self._base_option_map = base_option_map  # {label: boilervalue}
         self._option_type = _get_option_type(client_key)
         self._pending_option = None  # Snap-back fix
+
+    def _expansion_enabled(self) -> bool:
+        """True if the expansion board is enabled on the boiler."""
+        raw = self.coordinator.rtbdata.get('settings/misc/expansion_module')
+        try:
+            return int(float(raw)) == 1
+        except (TypeError, ValueError):
+            return False
+
+    @property
+    def _base_option_map(self) -> dict:
+        """Option map {label: boilervalue}. Recomputed each time, so a change of
+        expansion_module takes effect without a restart."""
+        return _get_base_option_map(self.client_key, self._expansion_enabled())
 
     def _get_own_value(self) -> int | None:
         """Get boiler value for this entity."""
@@ -356,10 +391,14 @@ class NBESettingsSelect(CoordinatorEntity, SelectEntity):
         for label, val in self._base_option_map.items():
             names = used_by.get(val)
 
+            text = label
+            if self._option_type in ("T", "T_WWW") and val in T_DESCRIPTIONS:
+                text = f"{label} ({T_DESCRIPTIONS[val]})"
+
             if names:
-                result.append(f"{label} ({' + '.join(names)})")
+                result.append(f"{text} ({' + '.join(names)})")
             else:
-                result.append(label)
+                result.append(text)
 
         return result
 

@@ -35,7 +35,6 @@ def _normalize_translation_key(value):
         pass
     return key
 
-
 def _translate_boiler_value(translations, section, value):
     """Translate a boiler value using boiler_messages JSON, fallback to raw value."""
     key = _normalize_translation_key(value)
@@ -48,77 +47,147 @@ def _translate_boiler_value(translations, section, value):
 
     return section_data.get(key, key)
 
+# Faste sensor-units: nøgle -> (unit, device_class, state_class).
+# Nøgle der IKKE står her, får ingen unit, device class eller state class.
+# Tilføj, slet eller ret nøgler her.
+_TEMP = ("°C", SensorDeviceClass.TEMPERATURE, SensorStateClass.MEASUREMENT)
+_PCT = ("%", None, SensorStateClass.MEASUREMENT)
+_GAIN = (None, None, SensorStateClass.MEASUREMENT)
+_NONE = (None, None, None)
+
+SENSOR_TABLE = {
+    # advanced_data
+    'advanced_data/mean2_out_temp': _TEMP,
+    'advanced_data/forward2_ref': _TEMP,
+    'advanced_data/house2_valve_state': _NONE,
+    'advanced_data/chill2_out': _TEMP,
+    'advanced_data/forward2_temp': _TEMP,
+    'advanced_data/boiler_setpoint': _TEMP,
+    'advanced_data/boiler_diff': _TEMP,
+    'advanced_data/boiler_diffsum': _TEMP,
+    'advanced_data/boiler_gain_p': _GAIN,
+    'advanced_data/boiler_gain_i': _GAIN,
+    'advanced_data/boiler_part_p': _PCT,
+    'advanced_data/boiler_part_i': _PCT,
+    'advanced_data/boiler_power_total': _PCT,
+    'advanced_data/dhw_diff': _TEMP,
+    'advanced_data/dhw_diffsum': _TEMP,
+    'advanced_data/dhw_gain_p': _GAIN,
+    'advanced_data/dhw_gain_i': _GAIN,
+    'advanced_data/dhw_part_p': _PCT,
+    'advanced_data/dhw_part_i': _PCT,
+    'advanced_data/dhw_power_total': _PCT,
+    'advanced_data/dhw_power_actual': _PCT,
+    'advanced_data/dhw_power_kw': ("kW", SensorDeviceClass.POWER, SensorStateClass.MEASUREMENT),
+    'advanced_data/dhw_boiler_setpoint': _TEMP,
+    'advanced_data/o2_corr_low': _PCT,
+    'advanced_data/o2_corr_medium': _PCT,
+    'advanced_data/o2_corr_high': _PCT,    
+    'advanced_data/o2_setpoint': _PCT,
+    'advanced_data/o2_diff': _PCT,  
+    'advanced_data/o2_diffsum': _PCT,  
+    'advanced_data/o2_gain_p': _GAIN,
+    'advanced_data/o2_gain_i': _GAIN,
+    'advanced_data/o2_part_p': _PCT,
+    'advanced_data/o2_part_i': _PCT,
+    'advanced_data/o2_power_total': _PCT,
+    'advanced_data/o2_power_max': _PCT,
+    'advanced_data/o2_power_actual': _PCT,
+    'advanced_data/o2_gain_pellets': _GAIN,
+    'advanced_data/auger_run': ("s", SensorDeviceClass.DURATION, None),
+    'advanced_data/auger_pause': ("s", SensorDeviceClass.DURATION, None),
+    'advanced_data/dhw_consumption_24hours': ("kg", SensorDeviceClass.WEIGHT, SensorStateClass.MEASUREMENT),
+    'advanced_data/total_consumption_24hours': ("kg", SensorDeviceClass.WEIGHT, SensorStateClass.MEASUREMENT),
+    'advanced_data/dhw_part_24hours': _NONE,
+    'advanced_data/o2_gain_pellets_i': _GAIN,
+    'advanced_data/program_version': _NONE,
+    'advanced_data/city': _NONE,
+    'advanced_data/humidity': _PCT,
+    'advanced_data/air_pressure': ("hPa", SensorDeviceClass.ATMOSPHERIC_PRESSURE, SensorStateClass.MEASUREMENT),
+    'advanced_data/wind_speed': ("m/s", SensorDeviceClass.WIND_SPEED, SensorStateClass.MEASUREMENT),
+    'advanced_data/wind_direction': ("°", None, SensorStateClass.MEASUREMENT),
+    'advanced_data/clouds': _NONE,
+    'advanced_data/outdoor_temp': _TEMP,
+    # operating_data
+    'operating_data/time': _NONE,
+    'operating_data/boiler_temp': _TEMP,
+    'operating_data/smoke_temp': _TEMP,
+    'operating_data/return_temp': _TEMP,
+    'operating_data/dhw_temp': _TEMP,
+    'operating_data/external_temp': _TEMP,
+    'operating_data/t1_temp': _TEMP,
+    'operating_data/t4_temp': _TEMP,
+    'operating_data/t5_temp': _TEMP,
+    'operating_data/t6_temp': _TEMP,
+    'operating_data/t7_temp': _TEMP,
+    'operating_data/distance': ("cm", SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT),
+    'operating_data/photo_level': _PCT, 
+    'operating_data/shaft_temp': _TEMP,
+    'operating_data/milli_ampere': ("mA", SensorDeviceClass.CURRENT, SensorStateClass.MEASUREMENT),
+    'operating_data/oxygen': _PCT,
+    'operating_data/flow1': _NONE,
+    'operating_data/flow2': _NONE,
+    'operating_data/flow3': _NONE,
+    'operating_data/flow4': _NONE,
+    'operating_data/power_pct': _PCT,
+    'operating_data/power_kw': ("kW", SensorDeviceClass.POWER, SensorStateClass.MEASUREMENT),
+    'operating_data/oxygen_ref': _PCT,
+    'operating_data/boiler_ref': _TEMP,
+    'operating_data/mean_out_temp': _TEMP,
+    'operating_data/dhw_ref': _TEMP,
+    'operating_data/forward_ref': _TEMP,
+    'operating_data/sun2_temp': _TEMP,
+    'operating_data/sun_dhw_temp': _TEMP,
+    'operating_data/sun_surplus_temp': _TEMP,
+    'operating_data/pressure': ("bar", None, SensorStateClass.MEASUREMENT),
+    'operating_data/back_pressure': ("bar", None, SensorStateClass.MEASUREMENT),
+    'operating_data/air_flow': _NONE,
+    'operating_data/sun_temp': _TEMP,
+    'operating_data/house_valve_state': _NONE,
+    'operating_data/chill_out': _TEMP,
+    'operating_data/sun_pumpspeed': _NONE,
+    'operating_data/sun_power_kw': ("kW", SensorDeviceClass.POWER, SensorStateClass.MEASUREMENT),
+    'operating_data/cloud_level': _PCT,
+    'operating_data/forward_temp': _TEMP,
+    'operating_data/content': ("kg", SensorDeviceClass.WEIGHT, SensorStateClass.MEASUREMENT),
+    'operating_data/state': _NONE,
+    'operating_data/substate': _NONE,
+    'operating_data/sun_surplus_state': _NONE,
+    'operating_data/feed_low': _PCT,
+    'operating_data/feed_medium': _PCT,
+    'operating_data/feed_high': _PCT,
+    'operating_data/internet_uptime': _PCT,
+    'operating_data/contact1': _NONE,
+    'operating_data/contact2': _NONE,
+    'operating_data/dl_progress': _NONE,
+    'operating_data/substate_sec': _NONE,
+    'operating_data/corr_low': _PCT,
+    'operating_data/corr_medium': _PCT,
+    'operating_data/corr_high': _PCT,
+    'operating_data/ash_clean': ("kg", SensorDeviceClass.WEIGHT, SensorStateClass.MEASUREMENT),
+    'operating_data/compressor_clean': ("kg", SensorDeviceClass.WEIGHT, SensorStateClass.MEASUREMENT),
+    'operating_data/fan_speed': _PCT,
+    'operating_data/exhaust_speed': _PCT,
+    'operating_data/output_std': _NONE,
+    'operating_data/output_ext': _NONE,
+    'operating_data/output_wireless': _NONE,
+    'operating_data/ashbox_minutes': ("min", SensorDeviceClass.DURATION, None),    
+    # settings (read-only sensors)
+    'settings/ignition/ignition_number': _NONE,
+    'settings/oxygen/calibration_number': _NONE,
+}
 
 
 def get_sensor_config(key):
-    """Returner (unit, device_class, state_class) baseret på key navn."""
-    key_lower = key.lower()
-    
-    # Temperature
-    if any(x in key_lower for x in ['temp', 'temperature', 'chill', 'chill2']):
-        return "°C", SensorDeviceClass.TEMPERATURE, SensorStateClass.MEASUREMENT
-    
-    # Weight (kg)
-    if 'content' in key_lower and 'min_content' not in key_lower:
-        # Special: content skal ganges med 10
-        return "kg", SensorDeviceClass.WEIGHT, SensorStateClass.MEASUREMENT
-    
-    if any(x in key_lower for x in ['pellet', 'dose', 'trip', 'consumption', 'capacity']) and not 'auger_capacity' in key_lower and not 'auger_consumption' in key_lower:
-        return "kg", SensorDeviceClass.WEIGHT, SensorStateClass.MEASUREMENT
-   
-    # Power actual/pct (%)
-    if '_power_actual' in key_lower or '_power_pct' in key_lower:
-        return "%", None, SensorStateClass.MEASUREMENT
-    
-    # Power (kW)
-    if 'kw' in key_lower or '_power' in key_lower:
-        return "kW", SensorDeviceClass.POWER, SensorStateClass.MEASUREMENT    
+    """Returner (unit, device_class, state_class) fra SENSOR_TABLE."""
+    return SENSOR_TABLE.get(key.lower(), (None, None, None))
 
-    # Wind
-    if 'wind_speed' in key_lower:
-        return "m/s", SensorDeviceClass.WIND_SPEED, SensorStateClass.MEASUREMENT
 
-    if 'wind_direction' in key_lower:
-        return "°", None, SensorStateClass.MEASUREMENT        
-  
-    # Percent (%)
-    if any(x in key_lower for x in ['pct', 'percent', '_speed', 'level', 'oxygen', 'o2_', 'clean', 'uptime', 'humid']):
-        return "%", None, SensorStateClass.MEASUREMENT
-    
-    # Pressure
-    if 'pressure' in key_lower:
-        return "hPa", SensorDeviceClass.ATMOSPHERIC_PRESSURE, SensorStateClass.MEASUREMENT
-   
-    # Duration (sekunder)
-    if any(x in key_lower for x in ['auger_run', 'auger_pause', '_time']):
-        return "s", SensorDeviceClass.DURATION, None
-    
-    # Gram
-    if 'auger_capacity' in key_lower or 'min_dose' in key_lower or 'settings/hopper/auger_consumption' in key:
-        return "g", None, SensorStateClass.MEASUREMENT
-    
-    # Distance (cm)
-    if 'distance' in key_lower:
-        return "cm", SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT
-    
-    # Flow/Liters
-    if 'liter' in key_lower or 'flow_' in key_lower:
-        return "L", None, SensorStateClass.MEASUREMENT
-    
-    # Current (mA)
-    if 'ampere' in key_lower:
-        return "mA", SensorDeviceClass.CURRENT, SensorStateClass.MEASUREMENT
-    
-    # Frequency (Hz)
-    if 'freq' in key_lower:
-        return "Hz", SensorDeviceClass.FREQUENCY, SensorStateClass.MEASUREMENT
-    
-    # Gain/PID values (decimal tal uden unit)
-    if 'gain' in key_lower or 'diff' in key_lower or 'part_' in key_lower or 'corr_' in key_lower:
-        return None, None, SensorStateClass.MEASUREMENT
-    
-    # Default: ingen unit, bare værdi
-    return None, None, None
+# Nøgler hvor boileren leverer tiendedele, og værdien deles med 10 før visning
+SCALE_TENTHS = {
+    'advanced_data/total_consumption_24hours',
+    'advanced_data/dhw_consumption_24hours',    
+}
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -146,12 +215,12 @@ async def async_setup_entry(hass, entry, async_add_entities):
     sensors.extend([
         RTBConsumptionHistorySensor(coordinator, 'Consumption Hourly', 'consumption_data/total_hours', f'{entry_id}_v2_consumption_hourly', 24),
         RTBDailyConsumptionDBSensor(coordinator, 'Consumption Daily', 'pellets', f'{entry_id}_v2_consumption_daily'),
-        RTBConsumptionHistorySensor(coordinator, 'Consumption Monthly', 'consumption_data/total_months', f'{entry_id}_v2_consumption_monthly', 12),
+        RTBMonthlyConsumptionDBSensor(coordinator, 'Consumption Monthly', 'pellets', 'consumption_data/total_months', f'{entry_id}_v2_consumption_monthly'),
         RTBStokerCloudYearlySensor(coordinator, 'Consumption Yearly', 'pellets', f'{entry_id}_v2_consumption_yearly'),
 
         RTBConsumptionHistorySensor(coordinator, 'DHW Consumption Hourly', 'consumption_data/dhw_hours', f'{entry_id}_v2_dhw_hourly', 24),
         RTBDailyConsumptionDBSensor(coordinator, 'DHW Consumption Daily', 'dhw', f'{entry_id}_v2_dhw_daily'),
-        RTBConsumptionHistorySensor(coordinator, 'DHW Consumption Monthly', 'consumption_data/dhw_months', f'{entry_id}_v2_dhw_monthly', 12),
+        RTBMonthlyConsumptionDBSensor(coordinator, 'DHW Consumption Monthly', 'dhw', 'consumption_data/dhw_months', f'{entry_id}_v2_dhw_monthly'),
         RTBStokerCloudYearlySensor(coordinator, 'DHW Consumption Yearly', 'dhw', f'{entry_id}_v2_dhw_yearly'),
     ])
     
@@ -200,7 +269,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         
         # Skip settings (håndteres af number platform)
         # Exception: settings that are read-only sensors
-        SETTINGS_AS_SENSORS = {'settings/ignition/ignition_number'}
+        SETTINGS_AS_SENSORS = {'settings/ignition/ignition_number', 'settings/oxygen/calibration_number'}
         if key.startswith('settings/') and key not in SETTINGS_AS_SENSORS:
             continue
 
@@ -344,7 +413,15 @@ class RTBDynamicSensor(CoordinatorEntity, SensorEntity):
         if self.client_key == 'operating_data/content':
             return self.coordinator.rtbdata.get('settings/hopper/content')
 
-        return self.coordinator.rtbdata.get(self.client_key)
+        raw = self.coordinator.rtbdata.get(self.client_key)
+
+        if self.client_key in SCALE_TENTHS:
+            try:
+                return round(float(raw) / 10, 1)
+            except (TypeError, ValueError):
+                return None
+
+        return raw
     
     @property
     def unit_of_measurement(self):
@@ -1474,3 +1551,75 @@ class RTBDailyConsumptionDBSensor(CoordinatorEntity, SensorEntity):
         if self.data_key == 'dhw':
             return False
         return True
+        
+
+
+class RTBMonthlyConsumptionDBSensor(CoordinatorEntity, SensorEntity):
+    """Månedlig forbrug der læser fra HA DB via koordinator hukommelse."""
+
+    def __init__(self, coordinator, name, data_key, client_key, uid):
+        super().__init__(coordinator)
+        self.sensorname = name
+        self.data_key = data_key  # 'pellets' or 'dhw'
+        self.client_key = client_key
+        self.uid = uid
+
+    @property
+    def name(self):
+        return self.sensorname
+
+    @property
+    def unique_id(self):
+        return self.uid
+
+    def _get_values(self):
+        if self.data_key == 'pellets':
+            return getattr(self.coordinator, 'monthly_pellets', [])
+        return getattr(self.coordinator, 'monthly_dhw', [])
+
+    @property
+    def state(self):
+        values = self._get_values()
+        return round(values[0], 3) if values else None
+
+    @property
+    def unit_of_measurement(self):
+        return "kg"
+
+    @property
+    def device_class(self):
+        return SensorDeviceClass.WEIGHT
+
+    @property
+    def state_class(self):
+        return SensorStateClass.MEASUREMENT
+
+    @property
+    def extra_state_attributes(self):
+        values = self._get_values()
+        if not values:
+            return {}
+        return {
+            "datapoint_path": self.client_key,
+            "writable": False,
+            "values": [round(v, 3) for v in values],
+            "count": len(values),
+            "total": round(sum(values), 2),
+            "average": round(sum(values) / len(values), 2),
+            "max": round(max(values), 2),
+            "min": round(min(values), 2),
+        }
+
+    @property
+    def device_info(self):
+        return {"identifiers": {(DOMAIN, self.coordinator.entry_id)}}
+
+    @property
+    def entity_category(self):
+        return None
+
+    @property
+    def entity_registry_enabled_default(self):
+        if self.data_key == 'dhw':
+            return False
+        return True        

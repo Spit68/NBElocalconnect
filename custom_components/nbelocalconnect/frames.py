@@ -13,6 +13,7 @@ START = b'\x02'
 END = b'\x04'
 STATUS_CODES = (0,1,2,3)
 FUNCTION_CODES = (0,1,2,3,4,5,6,7,8,9,10,11)
+ALWAYS_SEND_PIN = False
 
 class Request_frame(object):
     def __init__(self):
@@ -47,7 +48,7 @@ class Request_frame(object):
             h += ('%02u'%self.function).encode('ascii')
             h += ('%02d'%self.sequencenumber).encode('ascii')
 
-            if self.encrypted:
+            if self.encrypted or ALWAYS_SEND_PIN:
                 h += ('%10s'%self.pincode[:10]).encode('ascii')
             else:
                 h += '0000000000'.encode('ascii')

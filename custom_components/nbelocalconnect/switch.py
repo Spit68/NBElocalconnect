@@ -19,7 +19,10 @@ SWITCH_SETTINGS = [
     ('settings/misc/expansion_module',         'Misc Expansion Module',         False),
     ('settings/sun/excess_from_top',           'Sun Excess From Top',           False),
     ('settings/cleaning/trip_setpoint',        'Cleaning Trip Setpoint',        True),    
-]
+    ('settings/boiler/ext_switch',             'Boiler Ext Switch',             False),
+    ('settings/boiler/timer',                  'Boiler Timer',                  False),
+    ('settings/hot_water/timer',               'Hot Water Timer',               False),
+]   
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
