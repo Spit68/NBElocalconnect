@@ -19,16 +19,16 @@ NBElocalconnect represents a complete rewrite and expansion of the original code
 - **Button Controls**: Start/stop boiler operations and reset alarms
 - **Device Discovery**: Automatic detection via UDP broadcast using serial number
 - **Backup & Restore**: Save and restore all boiler settings to/from a JSON file
-- **Consumption History in HA DB**: Daily and yearly consumption stored in Home Assistant's statistics database — accessible from day one with up to 31 days of historical daily data imported automatically at setup
-- **StokerCloud Import**: Optional one-time import of up to 12 years of historical yearly consumption from StokerCloud — runs locally after import
+- **Consumption History in HA DB**: Daily, monthly and yearly consumption stored in Home Assistant's statistics database — accessible from day one with up to 31 days of historical daily data imported automatically at setup
+- **History Import**: Selectable import of days, months and years into the HA database. Years can come from StokerCloud (up to 12 years) or from the sum of your months — runs locally after import
 - **Automatic Reconnection**: If the boiler is unreachable at startup, the integration retries automatically without requiring a manual reload
 
 ### Supported Data Points
 - **Operating Data**: Real-time boiler status, temperatures, and operational parameters
 - **Advanced Data**: Auger data, oxygen levels, ignition settings
-- **Consumption History**: Hourly, daily, monthly, and yearly consumption tracking — daily and yearly stored in HA statistics database for long-term access
+- **Consumption History**: Hourly, daily, monthly, and yearly consumption tracking — daily, monthly and yearly stored in HA statistics database for long-term access
 - **Settings**: All configurable boiler parameters including weather compensation curves
-- **DHW (Domestic Hot Water)**: Daily and yearly consumption stored in HA statistics database, temperature monitoring
+- **DHW (Domestic Hot Water)**: Daily, monthly and yearly consumption stored in HA statistics database, temperature monitoring
 
 ### Status & Info Sensors
 
@@ -136,13 +136,20 @@ Firmware 10.0974 was successfully installed and verified on a V10 controller. Lo
 - **IP Address**: Your boiler's IP address
   - Leave empty for automatic discovery via UDP broadcast
   - Or enter a static IP if you've configured one in your router/controller
-- **Import yearly consumption from StokerCloud**: Enable to import up to 12 years of historical consumption data from StokerCloud during setup
+- **Select years to import**: Enable to import up to 12 years of historical consumption data from StokerCloud during setup
   - The toggle automatically turns off after a successful import
   - To re-import (e.g. after a database reset), simply enable the toggle again in reconfiguration
   - **After the import, the integration runs entirely locally — no further cloud contact**
 - **StokerCloud username**: Your StokerCloud username (not your email address)
 
-> **Note:** Even without StokerCloud import, yearly and daily consumption is tracked locally from the day the integration is set up.
+> **Note:** Even without StokerCloud import, yearly, monthly and daily consumption is tracked locally from the day the integration is set up.
+
+**History import (Configure):**
+- **Select days to import** – up to 31 days from the boiler (done automatically on first setup if no daily data exists)
+- **Select months to import** – the boiler's month value, or the sum of the daily rows in the HA database. Pick one source per month.
+- **Select years to import** – StokerCloud, or the sum of the monthly rows in the HA database. Pick one source per year.
+
+The year import from StokerCloud requires your StokerCloud username. Incomplete months and years are marked with `!` in the lists.
 
 ## Services
 
@@ -403,7 +410,7 @@ yaxis:
 
 ### Yearly Consumption History
 
-The history is imported from StokerCloud during setup or reconfiguration, if import is enabled.
+The history can be imported from StokerCloud or built from your monthly data under Configure.
 After that, the integration keeps the yearly consumption data up to date locally.
 
 The data is stored in Home Assistant's statistics database and can be kept for years.
@@ -557,6 +564,10 @@ automation:
         target:
           entity_id: button.nbe_boiler_xxxxx_start_boiler
 ```
+
+### Diagnostics
+
+Use **Download diagnostics** on the integration page when reporting an issue. Password, serial, IP address, StokerCloud username, city and keys are redacted.
 
 ## Support
 
