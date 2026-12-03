@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.exceptions import HomeAssistantError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.components.recorder import get_instance
@@ -23,6 +24,8 @@ from homeassistant.components.recorder.statistics import (
 )
 from datetime import timezone as dt_timezone
 from .const import DOMAIN, NBE_BACKUP_DIR
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 STOKERCLOUD_BASE = "https://www.stokercloud.dk"
 STOKERCLOUD_LOGIN = STOKERCLOUD_BASE + "/v2/dataout2/login.php"
