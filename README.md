@@ -102,9 +102,9 @@ Firmware 10.0974 was successfully installed and verified on a V10 controller. Lo
 
 [![Install NBE Local Connect](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Spit68&repository=NBElocalconnect&category=integration)
 
-**Configure NBE Local Connect (after installation)**
+**Initial setup of NBE Local Connect (after installation)**
 
-[![Configure NBE Local Connect](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=nbelocalconnect)
+[![Configure NBE Local Connect](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/integration/?domain=nbelocalconnect)
 
 ### Manual Install via HACS
 
