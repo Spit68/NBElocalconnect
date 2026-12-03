@@ -2,7 +2,6 @@
     "name": "NBE Local Connect",
     "render_readme": true,
     "homeassistant": "2026.1.0",
-    "categories": ["climate.thermostats_heating"],
     "zip_release": true,
     "filename": "nbelocalconnect.zip",
     "country": ["DK", "GB", "US"]    
