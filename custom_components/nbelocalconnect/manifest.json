@@ -1,16 +1,16 @@
 {
     "domain": "nbelocalconnect",
     "name": "NBE Local Connect",
-    "requirements": ["pycryptodome"],
+    "categories": ["climate.thermostats_heating"],
     "codeowners": [
         "@Spit68"
     ],
     "config_flow": true,
     "dependencies": ["recorder"],
     "documentation": "https://github.com/Spit68/NBElocalconnect/blob/main/README.md",
-    "issue_tracker": "https://github.com/Spit68/NBElocalconnect/issues",
-    "iot_class": "local_polling",
     "integration_type": "device",
-    "categories": ["climate.thermostats_heating"],
+    "iot_class": "local_polling",
+    "issue_tracker": "https://github.com/Spit68/NBElocalconnect/issues",
+    "requirements": ["pycryptodome"],
     "version": "0.6.5"
 }
