@@ -1,0 +1,66 @@
+{
+    "config": {
+        "error": {
+            "missing_password": "Passwort erforderlich",
+            "missing_stokercloud_username": "Für den Import ist der StokerCloud-Benutzername erforderlich."
+        },
+        "step": {
+            "user": {
+                "description": "Gib Seriennummer und Passwort ein. Du findest die Zugangsdaten an der Kesselsteuerung.",
+                "data": {
+                    "serial": "Seriennummer:",
+                    "password": "Passwort:",
+                    "ip_address": "IP-Adresse der Steuerung (für automatische Erkennung leer lassen)",
+                    "stokercloud_enabled": "Jahresverbrauch aus StokerCloud importieren",
+                    "stokercloud_username": "StokerCloud-Benutzername"
+                }
+            }
+        }
+    },
+    "options": {
+        "error": {
+            "missing_password": "Passwort erforderlich",
+            "missing_stokercloud_username": "Für den Import ist der StokerCloud-Benutzername erforderlich.",
+            "month_both_sources": "Wähle pro Monat nur eine Quelle aus (FYR oder DAGE).",
+            "year_both_sources": "Wähle pro Jahr nur eine Quelle aus (StokerCloud oder Monatswerte)."
+        },
+        "abort": {
+            "import_check_failed": "Die Datenbank war nach dem letzten Import noch nicht bereit. Es wurden keine weiteren Daten geschrieben. Versuche es gleich noch einmal."
+        },
+        "step": {
+            "init": {
+                "description": "Aktualisiere die Verbindungseinstellungen für deinen NBE-Heizkessel.",
+                "data": {
+                    "serial": "Seriennummer:",
+                    "password": "Passwort:",
+                    "ip_address": "IP-Adresse der Steuerung (für automatische Erkennung leer lassen)",
+                    "stokercloud_enabled": "Jahre für den Import auswählen (StokerCloud oder Summe der Monatswerte aus der Home-Assistant-Datenbank)",
+                    "stokercloud_username": "StokerCloud-Benutzername",
+                    "import_days": "Tage für den Import vom Kessel in die Home-Assistant-Datenbank auswählen",
+                    "import_months": "Monate für den Import auswählen (Kessel oder Summe der Tageswerte aus der Home-Assistant-Datenbank)"
+                }
+            },
+            "daily": {
+                "title": "Tage importieren",
+                "description": "Markiere die zu importierenden Tage. Der neueste Tag steht oben. Werte in kg: Kessel – Datenbank / Warmwasser – Datenbank.",
+                "data": {
+                    "days": "Tage"
+                }
+            },
+            "months": {
+                "title": "Monate importieren",
+                "description": "Markiere die zu importierenden Monate. Der aktuelle Monat steht oben. FYR = Monatswert des Kessels, DAGE = Summe der Tageswerte in der Datenbank (! = unvollständiger Monat). Werte in kg. Wähle pro Monat eine Quelle aus, sonst wird FYR verwendet.",
+                "data": {
+                    "months": "Monate"
+                }
+            },
+            "years": {
+                "title": "Jahre importieren",
+                "description": "Markiere die zu importierenden Jahre. Das aktuelle Jahr steht oben. SC = StokerCloud, MÅNEDER = Summe der Monatswerte in der Datenbank (! = unvollständiges Jahr). Werte in kg. Wähle pro Jahr eine Quelle aus.",
+                "data": {
+                    "years": "Jahre"
+                }
+            }
+        }
+    }
+}
