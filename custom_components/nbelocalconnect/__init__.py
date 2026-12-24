@@ -23,7 +23,7 @@ from homeassistant.components.recorder.statistics import (
     get_last_statistics,
 )
 from datetime import timezone as dt_timezone
-from .const import DOMAIN, NBE_BACKUP_DIR
+from .const import DOMAIN, NBE_BACKUP_DIR, CLOCK_SEND_MAX_LATE, CLOCK_SECOND_ADVANCE
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -34,7 +34,13 @@ ALARM_STATES = {8, 11, 12, 13, 15, 16, 17, 19, 20, 26, 27, 29, 30, 31, 36, 37, 3
 ALARM_HISTORY_MAX = 25
 SETTINGS_LOG_MAX = 1000
 DRIFT_LOG_MAX = 1000
+SKIP_FROM = datetime.time(23, 59, 50)
+SKIP_TO = datetime.time(0, 0, 20)
+MAX_DELTA_KG = 8.0
 
+def _in_skip_window(t) -> bool:
+    """True hvis klokkeslættet ligger i pausen omkring midnat (23:59:50-00:00:20)."""
+    return t is not None and (t >= SKIP_FROM or t <= SKIP_TO)
 
 def _settings_key_to_name(key: str) -> str:
     """Friendly name for a settings key path, e.g. 'settings/boiler/temp' -> 'Boiler Temp'."""
@@ -765,7 +771,7 @@ async def async_backfill_new_month(hass, coordinator):
     now = datetime.datetime.now(tz=tz)
     today = now.date()
     now_time = now.time()
-    if now_time >= datetime.time(23, 59, 50) or now_time <= datetime.time(0, 0, 10):
+    if _in_skip_window(now_time):
         return
 
     month_first = today.replace(day=1)
@@ -906,7 +912,7 @@ async def async_correct_yesterday(hass, coordinator):
     now = datetime.datetime.now(tz=tz)
     today = now.date()
     now_time = now.time()
-    if now_time < CORRECTION_AFTER or now_time >= datetime.time(23, 59, 50):
+    if now_time < CORRECTION_AFTER or now_time >= SKIP_FROM:
         return
 
     if not coordinator._correction_loaded:
@@ -1072,6 +1078,12 @@ async def async_setup_entry(hass, entry):
     coordinator.translations = await async_load_translations(hass, hass.config.language)
     
     await coordinator.async_fetch_settings_metadata()    
+    
+    if not coordinator.settings_metadata_answered:
+        proxy.s.close()
+        raise ConfigEntryNotReady(
+            "Boiler did not answer the settings metadata requests, will retry"
+        )    
 
     await coordinator.async_load_alarm_history()
     await coordinator.async_load_settings_log()
@@ -1541,6 +1553,9 @@ class RTBDataCoordinator(DataUpdateCoordinator):
         self._history_store = Store(hass, 1, f"{DOMAIN}_yearly_history_{entry_id}")
         self._correction_date = None
         self._correction_loaded = False
+        self._last_poll_skipped = False
+        self._clock_ready_for = None
+        self._clock_last_result = None
         self._correction_store = Store(hass, 1, f"{DOMAIN}_correction_{entry_id}")
         self._ash_reset_value = 2000
         self._ash_reset_store = Store(hass, 1, f"{DOMAIN}_ash_reset_{entry_id}")        
@@ -1564,11 +1579,13 @@ class RTBDataCoordinator(DataUpdateCoordinator):
 
             import time
             with self.proxy_lock:
-                for group in self.proxy.settings:
+                for index, group in enumerate(self.proxy.settings):
+                    answered = False
                     for attempt in range(1, 4):
                         try:
                             response = self.proxy.make_request(3, f"{group}.*")
                             results[group] = response.payload
+                            answered = True
                             break
                         except Exception as err:
                             logger.warning(
@@ -1577,10 +1594,17 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                             )
                             if attempt < 3:
                                 time.sleep(1)
+                    if index == 0 and not answered:
+                        logger.warning(
+                            "NBE metadata: boiler did not answer the first group, "
+                            "skipping the rest"
+                        )
+                        break
 
             return results
 
         results = await self.hass.async_add_executor_job(fetch)
+        self.settings_metadata_answered = bool(results)
         metadata = {}
 
         for group, payload in results.items():
@@ -1738,6 +1762,169 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                 "message": message,
             })
         return result
+
+    def _boiler_clock_time(self):
+        """Fyrets klokkeslæt fra operating_data/time (format 'DD/MM-YY HH:MM:SS'), ellers None."""
+        raw = self.rtbdata.get('operating_data/time')
+        if not raw:
+            return None
+        try:
+            text = str(raw).split("=")[-1].strip()
+            return datetime.datetime.strptime(text, "%d/%m-%y %H:%M:%S").time()
+        except ValueError:
+            return None
+ 
+    async def async_clock_prepare(self, target):
+        """Skriv ur-felterne til fyret for tidspunktet target (lokal datetime) og tjek, at de står som skrevet.
+ 
+        Felterne gør intet, før clock_changed sendes. Kun hvis alt står rigtigt, gemmes
+        target i _clock_ready_for, så async_clock_send må sende.
+        """
+        self._clock_ready_for = None
+        now = datetime.datetime.now(tz=target.tzinfo)
+        if _in_skip_window(target.time()) or _in_skip_window(now.time()):
+            self._clock_last_result = "Afvist: for tæt på midnat"
+            logger.warning("Ur-sync: afvist, for tæt på midnat (mål %s)", target.strftime("%H:%M:%S"))
+            return False
+ 
+        def read_clock_before():
+            with self.proxy_lock:
+                return self.proxy.get("operating_data/time")
+
+        try:
+            got = await self.hass.async_add_executor_job(read_clock_before)
+            before_txt = str(got[0]).split("=")[-1].strip()
+            before_dt = datetime.datetime.strptime(before_txt, "%d/%m-%y %H:%M:%S")
+            ha_before = datetime.datetime.now(tz=target.tzinfo).replace(tzinfo=None)
+            logger.info(
+                "Ur-sync: fyrets ur før rettelse: fyr %s, HA %s, afvigelse %+.0f s",
+                before_dt.strftime("%H:%M:%S"), ha_before.strftime("%H:%M:%S"),
+                (before_dt - ha_before).total_seconds(),
+            )
+        except Exception as e:
+            logger.debug("Ur-sync: kunne ikke aflæse fyrets ur før rettelse: %s", e)
+
+        field_dt = target + datetime.timedelta(seconds=CLOCK_SECOND_ADVANCE)
+        values = {
+            "clock_year": field_dt.year % 100,
+            "clock_month": field_dt.month,
+            "clock_date": field_dt.day,
+            "clock_hour": field_dt.hour,
+            "clock_minute": field_dt.minute,
+            "clock_second": field_dt.second,
+        }
+ 
+        def write_and_read():
+            for name, value in values.items():
+                with self.proxy_lock:
+                    result = self.proxy.set(f"settings/misc/{name}", str(value))
+                if result != ('OK',):
+                    raise HomeAssistantError(f"{name} blev ikke bekræftet: {result!r}")
+            with self.proxy_lock:
+                return self.proxy.get("settings/misc/")
+ 
+        try:
+            data = await self.hass.async_add_executor_job(write_and_read)
+        except Exception as e:
+            self._clock_last_result = f"Fejl ved skrivning af ur-felter: {e}"
+            logger.warning("Ur-sync: felterne kunne ikke skrives, uret sættes ikke: %s", e)
+            return False
+ 
+        readback = {}
+        for item in data or []:
+            text = str(item)
+            if text.startswith("settings/misc/") and "=" in text:
+                path, val = text.rsplit("=", 1)
+                readback[path.split("/")[-1]] = val.strip()
+ 
+        for name, value in values.items():
+            try:
+                ok = int(float(readback.get(name))) == value
+            except (TypeError, ValueError):
+                ok = False
+            if not ok:
+                self._clock_last_result = f"Felt {name} stod ikke som skrevet ({readback.get(name)} i stedet for {value})"
+                logger.warning(
+                    "Ur-sync: %s stod ikke som skrevet (fyr: %s, skrevet: %s), uret sættes ikke",
+                    name, readback.get(name), value,
+                )
+                return False
+ 
+        self._clock_ready_for = target
+        logger.info("Ur-sync: felterne står klar til %s", target.strftime("%d/%m-%y %H:%M:%S"))
+        return True
+ 
+    async def async_clock_send(self):
+        """Send clock_changed=1, hvis felterne er klar og tidspunktet ikke er overskredet."""
+        target = self._clock_ready_for
+        self._clock_ready_for = None
+        if target is None:
+            self._clock_last_result = "Ikke sendt: felterne var ikke klar"
+            logger.warning("Ur-sync: felterne var ikke klar, uret sættes ikke")
+            return False
+ 
+        now = datetime.datetime.now(tz=target.tzinfo)
+        late = (now - target).total_seconds()
+        if late > CLOCK_SEND_MAX_LATE or _in_skip_window(now.time()):
+            self._clock_last_result = f"Ikke sendt: for sent ({late:.0f} s efter målet)"
+            logger.warning("Ur-sync: for sent (%.0f s efter målet), uret sættes ikke", late)
+            return False
+ 
+        def send():
+            with self.proxy_lock:
+                waited = (datetime.datetime.now(tz=target.tzinfo) - target).total_seconds()
+                if waited > CLOCK_SEND_MAX_LATE:
+                    return ("TOO_LATE", waited)
+                return self.proxy.set("settings/misc/clock_changed", "1")
+ 
+        no_answer = False
+        try:
+            result = await self.hass.async_add_executor_job(send)
+        except TimeoutError:
+            result = None
+            no_answer = True
+            logger.warning("Ur-sync: intet svar på clock_changed, tjekker fyrets ur")
+        except Exception as e:
+            self._clock_last_result = f"Fejl ved clock_changed: {e}"
+            logger.warning("Ur-sync: clock_changed fejlede: %s", e)
+            return False
+        if isinstance(result, tuple) and result and result[0] == "TOO_LATE":
+            self._clock_last_result = f"Ikke sendt: ventede {result[1]:.1f} s på fyret (poll), uret sættes ikke"
+            logger.warning("Ur-sync: ventede %.1f s på fyret, uret sættes ikke", result[1])
+            return False
+        if result is not None and result != ('OK',):
+            self._clock_last_result = f"clock_changed ikke bekræftet: {result!r}"
+            logger.warning("Ur-sync: clock_changed ikke bekræftet: %r", result)
+            return False
+ 
+        def read_clock():
+            with self.proxy_lock:
+                return self.proxy.get("operating_data/time")
+ 
+        boiler_txt = None
+        try:
+            got = await self.hass.async_add_executor_job(read_clock)
+            if got:
+                boiler_txt = str(got[0]).split("=")[-1].strip()
+        except Exception as e:
+            logger.debug("Ur-sync: kunne ikke aflæse fyrets ur bagefter: %s", e)
+ 
+        ha_now = datetime.datetime.now(tz=target.tzinfo).replace(tzinfo=None)
+        try:
+            boiler_dt = datetime.datetime.strptime(boiler_txt, "%d/%m-%y %H:%M:%S")
+            offset = (boiler_dt - ha_now).total_seconds()
+            msg = (
+                f"Sat til {target.strftime('%H:%M:%S')}, sendt {late:+.1f} s fra målet, "
+                f"fyr {boiler_dt.strftime('%H:%M:%S')}, HA {ha_now.strftime('%H:%M:%S')}, "
+                f"afvigelse {offset:+.0f} s"
+            )
+        except (TypeError, ValueError):
+            msg = f"Sendt {late:+.1f} s fra målet, fyrets ur kunne ikke aflæses efter"
+        if no_answer:
+            msg += " (intet svar på clock_changed)"
+        self._clock_last_result = msg
+        logger.info("Ur-sync: %s", msg)
+        return True
 
     def _record_poll(self, endpoint, data=None, error=None):
         """Husk resultatet af en enkelt læsning, til diagnostics."""
@@ -1984,7 +2171,14 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                 'settings/hopper/content',
                 'settings/cleaning/trip_countdown',
                 'settings/misc/xtea_key',
-                'settings/misc/rsa_key',                
+                'settings/misc/rsa_key',
+                'settings/misc/clock_year',
+                'settings/misc/clock_month',
+                'settings/misc/clock_date',
+                'settings/misc/clock_hour',
+                'settings/misc/clock_minute',
+                'settings/misc/clock_second',
+                'settings/misc/clock_changed',            
             }
 
             current_settings_snapshot = {
@@ -2043,13 +2237,26 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                     _poll_start.isoformat(timespec="seconds"),
                     _poll_end.isoformat(timespec="seconds"),
                 )
+                self._last_poll_skipped = True
                 return all_data
 
-            _delta_now = datetime.datetime.now(tz=_tz).time()
-            _skip_delta = (
-                _delta_now >= datetime.time(23, 59, 50)
-                or _delta_now <= datetime.time(0, 0, 10)
-            )
+            _boiler_t = self._boiler_clock_time()
+            _skip_reasons = []
+            if _in_skip_window(_poll_start.time()):
+                _skip_reasons.append("HA start")
+            if _in_skip_window(_poll_end.time()):
+                _skip_reasons.append("HA slut")
+            if _in_skip_window(_boiler_t):
+                _skip_reasons.append("fyr")
+            _skip_delta = bool(_skip_reasons)
+            if _skip_delta:
+                logger.info(
+                    "Delta sprunget over (%s): HA start %s, HA slut %s, fyr %s",
+                    ", ".join(_skip_reasons),
+                    _poll_start.strftime("%H:%M:%S"),
+                    _poll_end.strftime("%H:%M:%S"),
+                    _boiler_t.strftime("%H:%M:%S") if _boiler_t else "ukendt",
+                )
 
             def _read_daily_field(key: str) -> float | None:
                 raw = self.rtbdata.get(key)
@@ -2061,7 +2268,16 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                     return parts[current_d] if len(parts) > current_d else None
                 except (ValueError, IndexError):
                     return None
-                    
+
+            if not _skip_delta and self._last_poll_skipped:
+                logger.info(
+                    "Første poll efter pause: fyr %s, helper1 pellets %s, helper2 pellets %s",
+                    _boiler_t.strftime("%H:%M:%S") if _boiler_t else "ukendt",
+                    _read_daily_field("consumption_data/total_days"),
+                    self._helper2_pellets,
+                )
+            self._last_poll_skipped = _skip_delta
+
             if (
                 self.stokercloud_daily_pellets
                 and self.stokercloud_daily_timestamps
@@ -2107,7 +2323,19 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                         self._helper2_pellets = 0.0
                     if self._helper2_pellets > helper1:
                         self._helper2_pellets = 0.0
-                    if helper1 > self._helper2_pellets and not _skip_delta:
+                    if helper1 - self._helper2_pellets > MAX_DELTA_KG and not _skip_delta:
+                        logger.warning(
+                            "Delta %.3f kg er over grænsen (%.1f kg) og ignoreres: "
+                            "fyr %s, helper1 pellets %s, helper2 pellets %s",
+                            helper1 - self._helper2_pellets, MAX_DELTA_KG,
+                            _boiler_t.strftime("%H:%M:%S") if _boiler_t else "ukendt",
+                            helper1, self._helper2_pellets,
+                        )
+                        self._helper2_pellets = helper1
+                        await self._helper2_store.async_save(
+                            {"helper2_pellets": self._helper2_pellets, "helper2_dhw": self._helper2_dhw}
+                        )
+                    elif helper1 > self._helper2_pellets and not _skip_delta:
                         delta = helper1 - self._helper2_pellets
                         db_sum = await _get_year_state_from_db(self.hass, stat_id)
                         new_sum = round(db_sum + delta, 3)
@@ -2134,8 +2362,8 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                         )
                         if self.monthly_pellets:
                             self.monthly_pellets[0] = new_sum_month
-                    self._helper2_pellets = helper1
-                    await self._helper2_store.async_save({"helper2_pellets": self._helper2_pellets, "helper2_dhw": self._helper2_dhw})
+                        self._helper2_pellets = helper1
+                        await self._helper2_store.async_save({"helper2_pellets": self._helper2_pellets, "helper2_dhw": self._helper2_dhw})
 
             dhw_year_on = _is_dhw_entity_enabled(self.hass, self.entry_id, "dhw_yearly")
             dhw_day_on = _is_dhw_entity_enabled(self.hass, self.entry_id, "dhw_daily")
@@ -2178,8 +2406,8 @@ class RTBDataCoordinator(DataUpdateCoordinator):
                             )
                             if self.monthly_dhw:
                                 self.monthly_dhw[0] = new_sum_dhw_month
-                    self._helper2_dhw = helper1_dhw
-                    await self._helper2_store.async_save({"helper2_pellets": self._helper2_pellets, "helper2_dhw": self._helper2_dhw})
+                        self._helper2_dhw = helper1_dhw
+                        await self._helper2_store.async_save({"helper2_pellets": self._helper2_pellets, "helper2_dhw": self._helper2_dhw})
 
             if all_data:
                 try:

@@ -18,6 +18,7 @@ logger = getLogger(__name__)
 
 IMPORT_CHECK_TRIES = 5
 IMPORT_CHECK_DELAY = 1.0
+IMPORT_LABEL_DEFAULTS = {"boiler": "BOILER", "days": "DAYS", "months": "MONTHS", "sc": "SC"}
 
 from homeassistant.helpers.selector import (
     TextSelector,
@@ -165,6 +166,14 @@ class NbeConnectOptionsFlowHandler(config_entries.OptionsFlow):
             self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
         return self.async_create_entry(title="", data={})
 
+    def _import_labels(self):
+        """Ord til importlisterne (følger HA's sprog), med engelske standardværdier."""
+        coordinator = self.hass.data.get(DOMAIN, {}).get(
+            self.config_entry.entry_id + "_coordinator"
+        )
+        custom = getattr(coordinator, "translations", {}).get("import_labels", {})
+        return {**IMPORT_LABEL_DEFAULTS, **custom}
+
     async def _build_day_rows(self):
         """En række pr. dag: day1 = i dag, day2 = i går ... day31."""
         coordinator = self.hass.data.get(DOMAIN, {}).get(
@@ -276,12 +285,13 @@ class NbeConnectOptionsFlowHandler(config_entries.OptionsFlow):
                 self._db_written = True
             return await self._after_daily()
 
+        L = self._import_labels()
         options = [
             {
                 "value": str(r["n"]),
                 "label": (
                     f"{r['date'].strftime('%d/%m')}: "
-                    f"Boiler {_f(r['boiler_pellets'])} - "
+                    f"{L['boiler']} {_f(r['boiler_pellets'])} - "
                     f"DB {_f(r['db_pellets'])} | "
                     f"DHW {_f(r['boiler_dhw'])} - "
                     f"DB {_f(r['db_dhw'])}"
@@ -484,13 +494,14 @@ class NbeConnectOptionsFlowHandler(config_entries.OptionsFlow):
         def _f(v):
             return "-" if v is None else f"{v:.3f}"
 
+        L = self._import_labels()
         options = []
         for r in rows:
             if r["has_fyr"]:
                 options.append({
                     "value": f"{r['n']}:fyr",
                     "label": (
-                        f"{r['month']:02d}/{r['year']} FYR: {_f(r['boiler_pellets'])} - "
+                        f"{r['month']:02d}/{r['year']} {L['boiler']}: {_f(r['boiler_pellets'])} - "
                         f"DB {_f(r['db_pellets'])} | "
                         f"DHW {_f(r['boiler_dhw'])} - "
                         f"DB {_f(r['db_dhw'])}"
@@ -500,7 +511,7 @@ class NbeConnectOptionsFlowHandler(config_entries.OptionsFlow):
                 options.append({
                     "value": f"{r['n']}:dage",
                     "label": (
-                        f"{r['month']:02d}/{r['year']} DAGE: {_f(r['sum_pellets'])} ({r['found']}/{r['expected']}) - DB {_f(r['db_pellets'])} "
+                        f"{r['month']:02d}/{r['year']} {L['days']}: {_f(r['sum_pellets'])} ({r['found']}/{r['expected']}) - DB {_f(r['db_pellets'])} "
                         f"{'' if r['complete'] else '!'} | "
                         f"DHW {_f(r['sum_dhw'])} - "
                         f"DB {_f(r['db_dhw'])}"
@@ -666,6 +677,7 @@ class NbeConnectOptionsFlowHandler(config_entries.OptionsFlow):
         def _f(v):
             return "-" if v is None else f"{v:.3f}"
 
+        L = self._import_labels()
         options = []
         for r in rows:
             sc_p, sc_d = r["sc_pellets"], r["sc_dhw"]
@@ -673,7 +685,7 @@ class NbeConnectOptionsFlowHandler(config_entries.OptionsFlow):
                 options.append({
                     "value": f"{r['n']}:sc",
                     "label": (
-                        f"{r['year']} SC: {_f(sc_p)} - DB {_f(r['db_pellets'])} | "
+                        f"{r['year']} {L['sc']}: {_f(sc_p)} - DB {_f(r['db_pellets'])} | "
                         f"DHW {_f(sc_d)} - DB {_f(r['db_dhw'])}"
                     ),
                 })
@@ -681,7 +693,7 @@ class NbeConnectOptionsFlowHandler(config_entries.OptionsFlow):
                 options.append({
                     "value": f"{r['n']}:maaneder",
                     "label": (
-                        f"{r['year']} MÅNEDER: {_f(r['sum_pellets'])} ({r['found']}/{r['expected']}) - DB {_f(r['db_pellets'])}"
+                        f"{r['year']} {L['months']}: {_f(r['sum_pellets'])} ({r['found']}/{r['expected']}) - DB {_f(r['db_pellets'])}"
                         f"{'' if r['complete'] else ' !'} | "
                         f"DHW {_f(r['sum_dhw'])} - DB {_f(r['db_dhw'])}"
                     ),

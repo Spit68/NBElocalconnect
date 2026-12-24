@@ -43,6 +43,7 @@
     "45": "Alarm: Kondensopsamler fuld"
   },
   "boiler_substate": {
+    "0": "",	  
     "1": "Ventilering af kedel før optænding",
     "2": "Brændsel til optænding",
     "3": "Startpuls eltænding",
@@ -147,5 +148,11 @@
     "84": "Info: Vandforsyning til varmeveksler rensning fejlet ved sidste rensning, reset evt. waterblock",
     "85": "Info: Start vand til varmeveksler",
     "86": "Info: Stop vand til varmeveksler"
+  },
+  "import_labels": {
+    "boiler": "FYR",
+    "days": "DAGE",
+    "months": "MÅNEDER",
+    "sc": "SC"
   }
 }

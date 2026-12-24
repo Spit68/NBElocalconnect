@@ -21,8 +21,8 @@
     "error": {
       "missing_password": "Password is required",
       "missing_stokercloud_username": "StokerCloud username is required when import is enabled",
-      "month_both_sources": "Pick only one source (FYR or DAGE) per month",
-      "year_both_sources": "Pick only one source (Stokercloud or Months) per year"	  
+      "month_both_sources": "Pick only one source (BOILER or DAYS) per month",
+      "year_both_sources": "Pick only one source (SC or MONTHS) per year"	  
     },
     "abort": {
       "import_check_failed": "Database was not ready after the previous import. Nothing more was written. Try again shortly."
@@ -49,14 +49,14 @@
       },
       "months": {
         "title": "Import months",
-        "description": "Tick the months to import. The current month is first. FYR = the boiler's month value, DAGE = sum of the daily rows in the DB (! = incomplete month). Values in kg. Pick one source per month, otherwise FYR is used.",
+        "description": "Tick the months to import. The current month is first. BOILER = the boiler's month value, DAYS = sum of the daily rows in the DB (! = incomplete month). Values in kg. Pick one source per month, otherwise BOILER is used.",
         "data": {
           "months": "Months"
         }
       },
       "years": {
         "title": "Import years",
-        "description": "Tick the years to import. The current year is first. SC = StokerCloud, MÅNEDER = sum of the monthly rows in the DB (! = incomplete year). Values in kg. Pick one source per year.",
+        "description": "Tick the years to import. The current year is first. SC = StokerCloud, MONTHS = sum of the monthly rows in the DB (! = incomplete year). Values in kg. Pick one source per year.",
         "data": {
           "years": "Years"
         }

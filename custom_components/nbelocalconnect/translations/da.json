@@ -22,7 +22,7 @@
       "missing_password": "Adgangskode er påkrævet",
       "missing_stokercloud_username": "StokerCloud brugernavn er påkrævet når import er aktiveret",
       "month_both_sources": "Vælg kun én kilde (FYR eller DAGE) pr. måned",
-      "year_both_sources": "Vælg kun én kilde (Stokercloud eller Måneder) pr. år"
+      "year_both_sources": "Vælg kun én kilde (SC eller MÅNEDER) pr. år"
     },
     "abort": {
       "import_check_failed": "Databasen var ikke klar efter forrige import. Der er ikke skrevet mere. Prøv igen om lidt."

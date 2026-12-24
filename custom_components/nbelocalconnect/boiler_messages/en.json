@@ -148,5 +148,11 @@
     "84": "Info: Water supply at the latest heat exchanger cleaning failed, reset the waterblock",
     "85": "Info: Wash started",
     "86": "Info: Wash stopped"
+  },
+  "import_labels": {
+    "boiler": "BOILER",
+    "days": "DAYS",
+    "months": "MONTHS",
+    "sc": "SC"
   }
 }
